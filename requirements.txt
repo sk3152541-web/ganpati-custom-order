@@ -1,0 +1,6 @@
+streamlit
+pandas
+Pillow
+fpdf2
+streamlit-mic-recorder
+pypdfium2
