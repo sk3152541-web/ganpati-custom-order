@@ -2,10 +2,10 @@ import streamlit as st
 import streamlit.components.v1 as components
 import sqlite3
 import json
-import math
+import base64
 import pandas as pd
 from datetime import datetime, date
-from PIL import Image, ImageDraw, ImageFont, ImageEnhance
+from PIL import Image, ImageDraw, ImageFont
 import io
 import os
 import urllib.parse
@@ -69,19 +69,12 @@ st.markdown("""
         color: #0b2545;
         margin-top: 6px;
     }
-    .wa-stage-card {
-        background-color: #111b21;
-        border: 2px solid #2b547e;
-        border-radius: 12px;
-        padding: 12px;
-        color: #ffffff;
-    }
-    .wa-panel-card {
-        background-color: #eef6fc;
+    .wa-cam-shell {
+        background-color: #0b141a;
         border: 2px solid #1f4e78;
-        border-radius: 10px;
-        padding: 12px;
-        color: #0b2545;
+        border-radius: 14px;
+        padding: 10px;
+        color: #ffffff;
     }
     </style>
 """, unsafe_allow_html=True)
@@ -175,6 +168,7 @@ components.html("""
             const active = doc.activeElement;
             if (!active) return;
             if (active.closest("[data-testid='stSidebar']")) return;
+            if (active.id === "wa_direct_live_text") return;
 
             const isInput = active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT";
             if (!isInput) return;
@@ -476,8 +470,18 @@ if "pic_bytes_store" not in st.session_state:
     st.session_state.pic_bytes_store = {i: None for i in range(1, MAX_PICS + 1)}
 if "active_photo_slot" not in st.session_state:
     st.session_state.active_photo_slot = 1
-if "show_slot_cam" not in st.session_state:
-    st.session_state.show_slot_cam = False
+if "wa_cam_active" not in st.session_state:
+    st.session_state.wa_cam_active = False
+if "wa_gallery_active" not in st.session_state:
+    st.session_state.wa_gallery_active = False
+if "wa_pen_mode" not in st.session_state:
+    st.session_state.wa_pen_mode = False
+if "wa_live_text" not in st.session_state:
+    st.session_state.wa_live_text = ""
+if "wa_live_color" not in st.session_state:
+    st.session_state.wa_live_color = "#FFFFFF"
+if "wa_pen_color" not in st.session_state:
+    st.session_state.wa_pen_color = "#FF2E2E"
 if "selected_item" not in st.session_state:
     st.session_state.selected_item = "SHIRT"
 if "item_measurements" not in st.session_state:
@@ -504,12 +508,6 @@ if "last_saved_imgs" not in st.session_state:
     st.session_state.last_saved_imgs = []
 if "last_pdf_bytes" not in st.session_state:
     st.session_state.last_pdf_bytes = None
-if "wa_text_val" not in st.session_state:
-    st.session_state.wa_text_val = ""
-if "wa_x_val" not in st.session_state:
-    st.session_state.wa_x_val = 6
-if "wa_y_val" not in st.session_state:
-    st.session_state.wa_y_val = 84
 
 form_defaults = {
     "f_order_no": None,
@@ -575,13 +573,15 @@ def reset_form_for_new_order():
     st.session_state.loaded_video_path = ""
     st.session_state.pic_bytes_store = {i: None for i in range(1, MAX_PICS + 1)}
     st.session_state.active_photo_slot = 1
-    st.session_state.show_slot_cam = False
+    st.session_state.wa_cam_active = False
+    st.session_state.wa_gallery_active = False
+    st.session_state.wa_pen_mode = False
+    st.session_state.wa_live_text = ""
+    st.session_state.wa_live_color = "#FFFFFF"
+    st.session_state.wa_pen_color = "#FF2E2E"
     st.session_state.last_saved_order = None
     st.session_state.last_saved_imgs = []
     st.session_state.last_pdf_bytes = None
-    st.session_state.wa_text_val = ""
-    st.session_state.wa_x_val = 6
-    st.session_state.wa_y_val = 84
     st.session_state["f_order_no"] = get_next_order_no()
     st.session_state["f_sub_no"] = "1"
     st.session_state["f_cus_name"] = ""
@@ -701,8 +701,8 @@ def load_order_into_form(order_id):
             except Exception:
                 pass
 
-# --- WHATSAPP-STYLE LIVE PHOTO EDITOR HELPERS ---
-def load_font(size_px):
+# --- WHATSAPP PHOTO TRANSFORM & BAKE HELPERS ---
+def load_wa_font(size_px):
     font_candidates = [
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
         "C:\\Windows\\Fonts\\arialbd.ttf",
@@ -716,100 +716,86 @@ def load_font(size_px):
                 pass
     return ImageFont.load_default()
 
-def draw_label_on_image(
-    img,
-    note_text="",
-    x_pct=6,
-    y_pct=84,
-    font_size_pct=5,
-    text_color="#FFEB3B",
-    show_bg_box=True
-):
-    clean_text = (note_text or "").strip()
-    if not clean_text:
-        return img
-    draw = ImageDraw.Draw(img)
-    w, h = img.size
-    base_dim = min(w, h)
-    f_size = max(14, int(base_dim * (font_size_pct / 100.0)))
-    font = load_font(f_size)
-
-    pos_x = int(w * (x_pct / 100.0))
-    pos_y = int(h * (y_pct / 100.0))
-
-    bbox = draw.textbbox((pos_x, pos_y), clean_text, font=font)
-    pad = max(6, int(f_size * 0.25))
-    box_coords = (
-        max(0, bbox[0] - pad),
-        max(0, bbox[1] - pad),
-        min(w, bbox[2] + pad),
-        min(h, bbox[3] + pad),
-    )
-
-    if show_bg_box:
-        overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
-        ov_draw = ImageDraw.Draw(overlay)
-        ov_draw.rectangle(box_coords, fill=(0, 0, 0, 185))
-        img = Image.alpha_composite(img.convert("RGBA"), overlay).convert("RGB")
-        draw = ImageDraw.Draw(img)
-
-    draw.text((pos_x, pos_y), clean_text, fill=text_color, font=font)
-    return img
-
-def apply_photo_edits(
-    raw_bytes,
-    rotate_deg=0,
-    flip_mode="None",
-    zoom_factor=1.0,
-    brightness=1.0,
-    contrast=1.0,
-    sharpness=1.0,
-    note_text="",
-    x_pct=6,
-    y_pct=84,
-    font_size_pct=5,
-    text_color="#FFEB3B",
-    show_bg_box=True
-):
+def transform_wa_photo(raw_bytes, action):
     img = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
-
-    if rotate_deg in (90, 180, 270):
-        img = img.rotate(-rotate_deg, expand=True)
-
-    if flip_mode == "Horizontal":
+    if action == "rot90":
+        img = img.rotate(-90, expand=True)
+    elif action == "flip_h":
         img = img.transpose(Image.FLIP_LEFT_RIGHT)
-    elif flip_mode == "Vertical":
-        img = img.transpose(Image.FLIP_TOP_BOTTOM)
-
-    if zoom_factor and float(zoom_factor) > 1.0:
-        zf = min(2.5, max(1.0, float(zoom_factor)))
+    elif action == "crop_center":
         w, h = img.size
-        cw = max(10, int(w / zf))
-        ch = max(10, int(h / zf))
-        left = max(0, (w - cw) // 2)
-        top = max(0, (h - ch) // 2)
+        cw, ch = int(w * 0.8), int(h * 0.8)
+        left, top = (w - cw) // 2, (h - ch) // 2
         img = img.crop((left, top, left + cw, top + ch)).resize((w, h), Image.Resampling.LANCZOS)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG", optimize=False, compress_level=1)
+    return buf.getvalue()
 
-    if brightness != 1.0:
-        img = ImageEnhance.Brightness(img).enhance(brightness)
-    if contrast != 1.0:
-        img = ImageEnhance.Contrast(img).enhance(contrast)
-    if sharpness != 1.0:
-        img = ImageEnhance.Sharpness(img).enhance(sharpness)
+def bake_multi_texts_and_strokes(raw_bytes, items_list, strokes_list):
+    base_rgba = Image.open(io.BytesIO(raw_bytes)).convert("RGBA")
+    w, h = base_rgba.size
 
-    img = draw_label_on_image(
-        img,
-        note_text=note_text,
-        x_pct=x_pct,
-        y_pct=y_pct,
-        font_size_pct=font_size_pct,
-        text_color=text_color,
-        show_bg_box=show_bg_box
-    )
+    if strokes_list:
+        stroke_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        s_draw = ImageDraw.Draw(stroke_layer)
+        stroke_w = max(4, int(min(w, h) * 0.009))
+        for st_line in strokes_list:
+            pts = st_line.get("pts") or []
+            if len(pts) < 2:
+                continue
+            col = str(st_line.get("color") or "#FF2E2E")
+            coords = [
+                (float(p.get("x", 0.0)) * w, float(p.get("y", 0.0)) * h)
+                for p in pts
+            ]
+            s_draw.line(coords, fill=col, width=stroke_w, joint="curve")
+        base_rgba = Image.alpha_composite(base_rgba, stroke_layer)
 
+    base_f = max(18, int(min(w, h) * 0.05))
+    tmp_draw = ImageDraw.Draw(Image.new("RGBA", (10, 10), (0, 0, 0, 0)))
+
+    for it in (items_list or []):
+        txt = str(it.get("text") or "").strip()
+        if not txt:
+            continue
+        sc = float(it.get("scale") or 1.0)
+        ang = float(it.get("angle") or 0.0)
+        xp = float(it.get("x") if it.get("x") is not None else 50.0)
+        yp = float(it.get("y") if it.get("y") is not None else 75.0)
+        col = str(it.get("color") or "#FFFFFF")
+
+        scaled_f = max(12, min(int(min(w, h) * 0.22), int(base_f * sc)))
+        font = load_wa_font(scaled_f)
+        bbox = tmp_draw.textbbox((0, 0), txt, font=font)
+        tw = max(10, bbox[2] - bbox[0])
+        th = max(10, bbox[3] - bbox[1])
+        pad_x = max(10, int(scaled_f * 0.35))
+        pad_y = max(6, int(scaled_f * 0.22))
+
+        badge_w = tw + pad_x * 2
+        badge_h = th + pad_y * 2
+        badge = Image.new("RGBA", (badge_w, badge_h), (0, 0, 0, 0))
+        b_draw = ImageDraw.Draw(badge)
+        b_draw.rounded_rectangle(
+            (0, 0, badge_w - 1, badge_h - 1),
+            radius=max(6, int(scaled_f * 0.25)),
+            fill=(0, 0, 0, 155)
+        )
+        b_draw.text((pad_x - bbox[0], pad_y - bbox[1]), txt, fill=col, font=font)
+
+        if abs(ang) > 0.01:
+            badge = badge.rotate(-ang, expand=True, resample=Image.Resampling.BICUBIC)
+
+        cx = int(w * (xp / 100.0))
+        cy = int(h * (yp / 100.0))
+        paste_x = int(cx - badge.width / 2)
+        paste_y = int(cy - badge.height / 2)
+        base_rgba.alpha_composite(badge, (paste_x, paste_y))
+
+    final_rgb = base_rgba.convert("RGB")
     out_buf = io.BytesIO()
-    img.save(out_buf, format="PNG", optimize=False, compress_level=1)
-    return out_buf.getvalue(), img
+    final_rgb.save(out_buf, format="PNG", optimize=False, compress_level=1)
+    return out_buf.getvalue()
 
 # --- GANPATI TEXTILES PDF GENERATOR & PREVIEW RENDERER ---
 def safe_pdf_str(val):
@@ -1476,7 +1462,7 @@ with vid_right:
 
 st.markdown("---")
 
-# --- WHATSAPP-STYLE LIVE PHOTO EDITOR + MULTIPLE ORDER PHOTOS STRIP ---
+# --- WHATSAPP CAMERA, MULTIPLE TEXTS & PEN MARKER PHOTO EDITOR ---
 added_count = sum(1 for v in st.session_state.pic_bytes_store.values() if v is not None)
 cur_slot = st.session_state.active_photo_slot
 if cur_slot not in range(1, MAX_PICS + 1):
@@ -1484,174 +1470,496 @@ if cur_slot not in range(1, MAX_PICS + 1):
     st.session_state.active_photo_slot = 1
 
 st.markdown(
-    f'<div class="section-bar">ORDER PHOTOS & WHATSAPP LIVE EDITOR ({added_count}/{MAX_PICS} ADDED - ACTIVE: SLOT {cur_slot})</div>',
+    f'<div class="section-bar">WHATSAPP CAMERA, MULTIPLE TEXTS & PEN MARKER ({added_count}/{MAX_PICS} PHOTOS - SLOT #{cur_slot})</div>',
     unsafe_allow_html=True
 )
 
 if is_order_locked:
-    st.info("Order start karne ke baad photo upload/edit open ho jayega.")
+    st.info("Order start karne ke baad camera aur photo editor open ho jayega.")
 else:
-    # Multiple Photos Strip (1 to 10) - WhatsApp thumbnail strip jaisa
-    st.markdown("**Multiple Order Photos (Kisi bhi photo slot par click karke upar live edit/text likhein):**")
-    strip_cols = st.columns(MAX_PICS)
-    for s_idx in range(1, MAX_PICS + 1):
-        has_p = st.session_state.pic_bytes_store.get(s_idx) is not None
-        is_sel = (cur_slot == s_idx)
-        lbl = f"#{s_idx} {'[OK]' if has_p else '[+]'}"
-        if strip_cols[s_idx - 1].button(
-            lbl,
-            key=f"wa_strip_btn_{s_idx}",
-            use_container_width=True,
-            type="primary" if is_sel else "secondary"
-        ):
-            st.session_state.active_photo_slot = s_idx
-            st.session_state.show_slot_cam = False
+    st.markdown('<div class="wa-cam-shell">', unsafe_allow_html=True)
+
+    tb1, tb2, tb3, tb4, tb5, tb6 = st.columns(6)
+    if tb1.button("📷 Camera", key="wa_bar_cam", use_container_width=True, type="primary" if st.session_state.wa_cam_active else "secondary"):
+        st.session_state.wa_cam_active = not st.session_state.wa_cam_active
+        if st.session_state.wa_cam_active:
+            st.session_state.wa_gallery_active = False
+        st.rerun()
+
+    if tb2.button("📁 Gallery", key="wa_bar_gal", use_container_width=True, type="primary" if st.session_state.wa_gallery_active else "secondary"):
+        st.session_state.wa_gallery_active = not st.session_state.wa_gallery_active
+        if st.session_state.wa_gallery_active:
+            st.session_state.wa_cam_active = False
+        st.rerun()
+
+    if tb3.button("✏️ Pen", key="wa_bar_pen", use_container_width=True, type="primary" if st.session_state.wa_pen_mode else "secondary"):
+        st.session_state.wa_pen_mode = not st.session_state.wa_pen_mode
+        st.rerun()
+
+    if tb4.button("✂️ Crop", key="wa_bar_crop", use_container_width=True):
+        raw_now = st.session_state.pic_bytes_store.get(cur_slot)
+        if raw_now is not None:
+            st.session_state.pic_bytes_store[cur_slot] = transform_wa_photo(raw_now, "crop_center")
             st.rerun()
 
-    # Main WhatsApp-Style Side-by-Side Stage: Photo Left/Center + Live Text & Edit Controls Right (No scrolling away from photo)
-    stage_photo_col, stage_ctrl_col = st.columns([1.45, 1.15])
+    if tb5.button("↻ Rotate", key="wa_bar_rot", use_container_width=True):
+        raw_now = st.session_state.pic_bytes_store.get(cur_slot)
+        if raw_now is not None:
+            st.session_state.pic_bytes_store[cur_slot] = transform_wa_photo(raw_now, "rot90")
+            st.rerun()
 
-    with stage_ctrl_col:
-        st.markdown('<div class="wa-panel-card">', unsafe_allow_html=True)
-        st.markdown(f"**Slot {cur_slot} - Add / Replace Photo**")
-        add_c1, add_c2 = st.columns(2)
-        with add_c1:
-            if st.session_state.show_slot_cam:
-                if st.button("Close Camera", key="wa_close_cam", use_container_width=True):
-                    st.session_state.show_slot_cam = False
-                    st.rerun()
-            else:
-                if st.button("Open Camera", key="wa_open_cam", use_container_width=True):
-                    st.session_state.show_slot_cam = True
-                    st.rerun()
-        with add_c2:
-            if st.session_state.pic_bytes_store.get(cur_slot) is not None:
-                if st.button("Remove Photo", key="wa_rem_cur_photo", use_container_width=True):
-                    st.session_state.pic_bytes_store[cur_slot] = None
-                    st.rerun()
+    if tb6.button("⇄ Flip", key="wa_bar_flip", use_container_width=True):
+        raw_now = st.session_state.pic_bytes_store.get(cur_slot)
+        if raw_now is not None:
+            st.session_state.pic_bytes_store[cur_slot] = transform_wa_photo(raw_now, "flip_h")
+            st.rerun()
 
-        if st.session_state.show_slot_cam:
-            cam_shot = st.camera_input(f"Capture Slot {cur_slot}", key=f"wa_cam_input_{cur_slot}")
-            if cam_shot is not None:
-                st.session_state.pic_bytes_store[cur_slot] = cam_shot.getvalue()
-                st.session_state.show_slot_cam = False
-                st.rerun()
+    if st.session_state.wa_cam_active:
+        cam_snap = st.camera_input(f"WhatsApp Camera - Slot #{cur_slot}", key=f"wa_inline_cam_{cur_slot}")
+        if cam_snap is not None:
+            st.session_state.pic_bytes_store[cur_slot] = cam_snap.getvalue()
+            st.session_state.wa_cam_active = False
+            st.rerun()
 
-        up_photo = st.file_uploader(
-            f"Upload Photo for Slot {cur_slot}",
+    if st.session_state.wa_gallery_active:
+        gal_files = st.file_uploader(
+            "Select 1 or Multiple Photos (Order slots mein add honge)",
             type=["jpg", "jpeg", "png"],
-            key=f"wa_up_file_{cur_slot}"
+            accept_multiple_files=True,
+            key=f"wa_inline_gal_{cur_slot}"
         )
-        if up_photo is not None:
-            st.session_state.pic_bytes_store[cur_slot] = up_photo.getvalue()
+        if gal_files:
+            target_idx = cur_slot
+            for gf in gal_files:
+                while target_idx <= MAX_PICS and target_idx != cur_slot and st.session_state.pic_bytes_store.get(target_idx) is not None:
+                    target_idx += 1
+                if target_idx <= MAX_PICS:
+                    st.session_state.pic_bytes_store[target_idx] = gf.getvalue()
+                    target_idx += 1
+            st.session_state.wa_gallery_active = False
+            st.rerun()
 
-        raw_cur_bytes = st.session_state.pic_bytes_store.get(cur_slot)
+    cur_raw_bytes = st.session_state.pic_bytes_store.get(cur_slot)
 
-        st.markdown("---")
-        st.markdown("**Aa - Live Text / Note on Photo (Seedha photo par dikhega):**")
-
-        # Quick preset buttons for fast tailoring notes
-        q_row = st.columns(3)
-        for qb, qtxt in [
-            (q_row[0], "AS PER PICTURE"),
-            (q_row[1], "SHADE MATCH"),
-            (q_row[2], "NECK / SLEEVE"),
-        ]:
-            if qb.button(qtxt, key=f"wa_preset_{qtxt}", use_container_width=True):
-                st.session_state.wa_text_val = qtxt
-                st.rerun()
-
-        live_text = st.text_input(
-            "Likhein (Type text to place on photo):",
-            value=st.session_state.wa_text_val,
-            placeholder="e.g. As Per Picture / Shade #204",
-            key="wa_live_text_input"
+    if cur_raw_bytes is not None:
+        t_row1, t_row2, t_row3, t_row4 = st.columns([2.6, 0.7, 0.7, 1.1])
+        st.session_state.wa_live_text = t_row1.text_input(
+            "Text",
+            value=st.session_state.wa_live_text,
+            placeholder="Text likhein — photo par tap/Enter se naya text add hoga (jitne chahein utne)...",
+            label_visibility="collapsed",
+            key="wa_direct_live_text"
         )
-        st.session_state.wa_text_val = live_text
+        st.session_state.wa_live_color = t_row2.color_picker(
+            "Text Color",
+            value=st.session_state.wa_live_color,
+            label_visibility="collapsed",
+            key="wa_direct_txt_col"
+        )
+        st.session_state.wa_pen_color = t_row3.color_picker(
+            "Pen Color",
+            value=st.session_state.wa_pen_color,
+            label_visibility="collapsed",
+            key="wa_direct_pen_col"
+        )
+        pen_clr_clicked = t_row4.button("Clear Marks", key="wa_clear_pen_btn", use_container_width=True)
 
-        # Quick position buttons like moving text on WhatsApp photo
-        pos_row = st.columns(4)
-        if pos_row[0].button("Top", key="wa_pos_top", use_container_width=True):
-            st.session_state.wa_y_val = 8
+        img_for_canvas = Image.open(io.BytesIO(cur_raw_bytes)).convert("RGB")
+        max_disp_w = 900
+        if img_for_canvas.width > max_disp_w:
+            ratio = max_disp_w / float(img_for_canvas.width)
+            img_for_canvas = img_for_canvas.resize((max_disp_w, int(img_for_canvas.height * ratio)), Image.Resampling.LANCZOS)
+        c_buf = io.BytesIO()
+        img_for_canvas.save(c_buf, format="JPEG", quality=85)
+        img_b64 = base64.b64encode(c_buf.getvalue()).decode("ascii")
+
+        js_text = json.dumps(st.session_state.wa_live_text or "")
+        js_txt_color = json.dumps(st.session_state.wa_live_color or "#FFFFFF")
+        js_pen_color = json.dumps(st.session_state.wa_pen_color or "#FF2E2E")
+        js_pen_mode = "true" if st.session_state.wa_pen_mode else "false"
+        js_clear_pen = "true" if pen_clr_clicked else "false"
+
+        multi_stage_html = f"""
+        <div style="text-align:center;">
+            <canvas id="waMultiTapCanvas_{cur_slot}" style="width:100%;max-height:490px;border-radius:10px;border:1px solid #2a3942;touch-action:none;cursor:pointer;background:#000;"></canvas>
+            <div style="margin-top:6px;font-size:12px;color:#aebac1;">
+                <b>Multiple Texts:</b> Box mein text likh kar photo par <b>Tap/Click</b> karein (ya <b>Enter</b> dabayein) — naya text ban jayega! &nbsp;|&nbsp;
+                Kisi bhi text ko <b>Drag</b> se move, <b>Wheel/Pinch</b> se bada-chhota & rotate karein &nbsp;|&nbsp;
+                <b>✏️ Pen</b> se mark lagayein
+            </div>
+        </div>
+        <script>
+        (function() {{
+            const canvas = document.getElementById("waMultiTapCanvas_{cur_slot}");
+            if (!canvas) return;
+            const ctx = canvas.getContext("2d");
+            const img = new Image();
+            img.src = "data:image/jpeg;base64,{img_b64}";
+
+            const doc = window.parent.document;
+            const stateKey = "ganpati_wa_state_{order_no}_{sub_no}_{cur_slot}";
+            let savedObj = {{ texts: [], strokes: [] }};
+            if (!{js_clear_pen}) {{
+                try {{
+                    const rawS = sessionStorage.getItem(stateKey);
+                    if (rawS) savedObj = JSON.parse(rawS) || {{ texts: [], strokes: [] }};
+                }} catch (e) {{}}
+            }} else {{
+                try {{ sessionStorage.removeItem(stateKey); }} catch (e) {{}}
+            }}
+
+            let textItems = Array.isArray(savedObj.texts) ? savedObj.texts : [];
+            let strokes = Array.isArray(savedObj.strokes) ? savedObj.strokes : [];
+
+            let activeText = {js_text};
+            let activeColor = {js_txt_color};
+            const penColor = {js_pen_color};
+            const penMode = {js_pen_mode};
+
+            let selectedIdx = textItems.length > 0 ? textItems.length - 1 : -1;
+            let actionMode = null; // "pen", "drag_existing"
+            let currentStroke = null;
+            let pointerDownPos = null;
+            let movedDuringPress = false;
+            let pinchStartDist = 0;
+            let pinchStartScale = 1.0;
+            let pinchStartAngle = 0.0;
+            let pinchStartRad = 0.0;
+
+            function persistLocal() {{
+                try {{
+                    sessionStorage.setItem(stateKey, JSON.stringify({{ texts: textItems, strokes: strokes }}));
+                }} catch (e) {{}}
+            }}
+
+            function drawTextBadge(txt, xPct, yPct, scaleVal, angleDeg, col, isSelected) {{
+                const clean = (txt || "").trim();
+                if (!clean) return;
+                const baseFont = Math.max(18, Math.round(Math.min(canvas.width, canvas.height) * 0.05));
+                const fontSize = Math.max(12, Math.round(baseFont * (scaleVal || 1.0)));
+                ctx.save();
+                const cx = ((xPct || 50) / 100.0) * canvas.width;
+                const cy = ((yPct || 75) / 100.0) * canvas.height;
+                ctx.translate(cx, cy);
+                ctx.rotate(((angleDeg || 0.0) * Math.PI) / 180.0);
+
+                ctx.font = `bold ${{fontSize}}px sans-serif`;
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                const metrics = ctx.measureText(clean);
+                const padX = Math.max(10, Math.round(fontSize * 0.35));
+                const padY = Math.max(6, Math.round(fontSize * 0.22));
+                const boxW = metrics.width + padX * 2;
+                const boxH = fontSize + padY * 2;
+
+                ctx.fillStyle = "rgba(0, 0, 0, 0.60)";
+                ctx.beginPath();
+                if (ctx.roundRect) {{
+                    ctx.roundRect(-boxW / 2, -boxH / 2, boxW, boxH, Math.max(6, Math.round(fontSize * 0.25)));
+                }} else {{
+                    ctx.rect(-boxW / 2, -boxH / 2, boxW, boxH);
+                }}
+                ctx.fill();
+
+                if (isSelected) {{
+                    ctx.strokeStyle = "#00a884";
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                }}
+
+                ctx.fillStyle = col || "#FFFFFF";
+                ctx.fillText(clean, 0, 0);
+                ctx.restore();
+            }}
+
+            function renderScene() {{
+                if (!img.complete || img.naturalWidth === 0) return;
+                canvas.width = img.naturalWidth;
+                canvas.height = img.naturalHeight;
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+                ctx.lineCap = "round";
+                ctx.lineJoin = "round";
+                for (const stLine of strokes) {{
+                    if (!stLine.pts || stLine.pts.length < 2) continue;
+                    ctx.strokeStyle = stLine.color || "#FF2E2E";
+                    ctx.lineWidth = Math.max(4, Math.round(Math.min(canvas.width, canvas.height) * 0.009));
+                    ctx.beginPath();
+                    ctx.moveTo(stLine.pts[0].x * canvas.width, stLine.pts[0].y * canvas.height);
+                    for (let i = 1; i < stLine.pts.length; i++) {{
+                        ctx.lineTo(stLine.pts[i].x * canvas.width, stLine.pts[i].y * canvas.height);
+                    }}
+                    ctx.stroke();
+                }}
+
+                for (let i = 0; i < textItems.length; i++) {{
+                    const it = textItems[i];
+                    drawTextBadge(it.text, it.x, it.y, it.scale, it.angle, it.color, i === selectedIdx);
+                }}
+
+                if ((activeText || "").trim().length > 0) {{
+                    const yOff = Math.min(88, 65 + textItems.length * 9);
+                    drawTextBadge(activeText, 50, yOff, 1.0, 0, activeColor, true);
+                }}
+            }}
+
+            img.onload = renderScene;
+            if (img.complete) renderScene();
+
+            function clearStreamlitTextBox() {{
+                const inp = doc.getElementById("wa_direct_live_text");
+                if (inp) {{
+                    const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+                    if (nativeSetter) {{
+                        nativeSetter.call(inp, "");
+                    }} else {{
+                        inp.value = "";
+                    }}
+                    inp.dispatchEvent(new Event("input", {{ bubbles: true }}));
+                    inp.dispatchEvent(new Event("change", {{ bubbles: true }}));
+                }}
+                activeText = "";
+            }}
+
+            function addNewTextAt(px, py) {{
+                const clean = (activeText || "").trim();
+                if (!clean) return false;
+                textItems.push({{
+                    text: clean,
+                    x: px,
+                    y: py,
+                    scale: 1.0,
+                    angle: 0.0,
+                    color: activeColor || "#FFFFFF"
+                }});
+                selectedIdx = textItems.length - 1;
+                clearStreamlitTextBox();
+                persistLocal();
+                renderScene();
+                return true;
+            }}
+
+            // Bind Enter key inside text input to stamp new text immediately
+            const txtBoxEl = doc.getElementById("wa_direct_live_text");
+            if (txtBoxEl && !txtBoxEl.__waMultiEnterBound) {{
+                txtBoxEl.__waMultiEnterBound = true;
+                txtBoxEl.addEventListener("input", function() {{
+                    activeText = txtBoxEl.value || "";
+                    renderScene();
+                }});
+                txtBoxEl.addEventListener("keydown", function(ev) {{
+                    if (ev.key === "Enter") {{
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        const yPos = Math.min(88, 60 + textItems.length * 9);
+                        addNewTextAt(50, yPos);
+                    }}
+                }});
+            }}
+
+            function toNorm(clientX, clientY) {{
+                const rect = canvas.getBoundingClientRect();
+                return {{
+                    nx: Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width))),
+                    ny: Math.max(0, Math.min(1, (clientY - rect.top) / Math.max(1, rect.height)))
+                }};
+            }}
+
+            function toPct(clientX, clientY) {{
+                const p = toNorm(clientX, clientY);
+                return {{
+                    px: Math.max(5, Math.min(95, p.nx * 100.0)),
+                    py: Math.max(5, Math.min(95, p.ny * 100.0))
+                }};
+            }}
+
+            function hitTestText(px, py) {{
+                for (let i = textItems.length - 1; i >= 0; i--) {{
+                    const it = textItems[i];
+                    const d = Math.hypot((it.x || 50) - px, (it.y || 75) - py);
+                    if (d < 16) return i;
+                }}
+                return -1;
+            }}
+
+            canvas.addEventListener("mousedown", function(e) {{
+                pointerDownPos = {{ x: e.clientX, y: e.clientY }};
+                movedDuringPress = false;
+                if (penMode) {{
+                    actionMode = "pen";
+                    const p = toNorm(e.clientX, e.clientY);
+                    currentStroke = {{ color: penColor, pts: [{{ x: p.nx, y: p.ny }}] }};
+                    strokes.push(currentStroke);
+                    renderScene();
+                }} else {{
+                    const pt = toPct(e.clientX, e.clientY);
+                    const hitIdx = hitTestText(pt.px, pt.py);
+                    if (hitIdx >= 0) {{
+                        selectedIdx = hitIdx;
+                        actionMode = "drag_existing";
+                        textItems[selectedIdx].x = pt.px;
+                        textItems[selectedIdx].y = pt.py;
+                        renderScene();
+                    }} else if ((activeText || "").trim().length > 0) {{
+                        addNewTextAt(pt.px, pt.py);
+                        actionMode = "drag_existing";
+                    }}
+                }}
+            }});
+
+            canvas.addEventListener("mousemove", function(e) {{
+                if (pointerDownPos && Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) > 4) {{
+                    movedDuringPress = true;
+                }}
+                if (actionMode === "pen" && currentStroke) {{
+                    const p = toNorm(e.clientX, e.clientY);
+                    currentStroke.pts.push({{ x: p.nx, y: p.ny }});
+                    renderScene();
+                }} else if (actionMode === "drag_existing" && selectedIdx >= 0 && textItems[selectedIdx]) {{
+                    const pt = toPct(e.clientX, e.clientY);
+                    textItems[selectedIdx].x = pt.px;
+                    textItems[selectedIdx].y = pt.py;
+                    renderScene();
+                }}
+            }});
+
+            window.addEventListener("mouseup", function() {{
+                if (actionMode === "pen" || actionMode === "drag_existing") {{
+                    persistLocal();
+                }}
+                actionMode = null;
+                currentStroke = null;
+                pointerDownPos = null;
+            }});
+
+            canvas.addEventListener("wheel", function(e) {{
+                e.preventDefault();
+                if (selectedIdx < 0 || !textItems[selectedIdx]) return;
+                const delta = e.deltaY < 0 ? 0.15 : -0.15;
+                textItems[selectedIdx].scale = Math.max(0.4, Math.min(3.5, +((textItems[selectedIdx].scale || 1.0) + delta).toFixed(2)));
+                persistLocal();
+                renderScene();
+            }}, {{ passive: false }});
+
+            canvas.addEventListener("touchstart", function(e) {{
+                e.preventDefault();
+                if (e.touches.length === 1) {{
+                    const t0 = e.touches[0];
+                    pointerDownPos = {{ x: t0.clientX, y: t0.clientY }};
+                    movedDuringPress = false;
+                    if (penMode) {{
+                        actionMode = "pen";
+                        const p = toNorm(t0.clientX, t0.clientY);
+                        currentStroke = {{ color: penColor, pts: [{{ x: p.nx, y: p.ny }}] }};
+                        strokes.push(currentStroke);
+                        renderScene();
+                    }} else {{
+                        const pt = toPct(t0.clientX, t0.clientY);
+                        const hitIdx = hitTestText(pt.px, pt.py);
+                        if (hitIdx >= 0) {{
+                            selectedIdx = hitIdx;
+                            actionMode = "drag_existing";
+                            textItems[selectedIdx].x = pt.px;
+                            textItems[selectedIdx].y = pt.py;
+                            renderScene();
+                        }} else if ((activeText || "").trim().length > 0) {{
+                            addNewTextAt(pt.px, pt.py);
+                            actionMode = "drag_existing";
+                        }}
+                    }}
+                }} else if (e.touches.length >= 2 && selectedIdx >= 0 && textItems[selectedIdx]) {{
+                    actionMode = null;
+                    const t0 = e.touches[0];
+                    const t1 = e.touches[1];
+                    const dx = t1.clientX - t0.clientX;
+                    const dy = t1.clientY - t0.clientY;
+                    pinchStartDist = Math.hypot(dx, dy) || 1;
+                    pinchStartScale = textItems[selectedIdx].scale || 1.0;
+                    pinchStartRad = Math.atan2(dy, dx);
+                    pinchStartAngle = textItems[selectedIdx].angle || 0.0;
+                }}
+            }}, {{ passive: false }});
+
+            canvas.addEventListener("touchmove", function(e) {{
+                e.preventDefault();
+                if (e.touches.length === 1) {{
+                    const t0 = e.touches[0];
+                    if (pointerDownPos && Math.hypot(t0.clientX - pointerDownPos.x, t0.clientY - pointerDownPos.y) > 4) {{
+                        movedDuringPress = true;
+                    }}
+                    if (actionMode === "pen" && currentStroke) {{
+                        const p = toNorm(t0.clientX, t0.clientY);
+                        currentStroke.pts.push({{ x: p.nx, y: p.ny }});
+                        renderScene();
+                    }} else if (actionMode === "drag_existing" && selectedIdx >= 0 && textItems[selectedIdx]) {{
+                        const pt = toPct(t0.clientX, t0.clientY);
+                        textItems[selectedIdx].x = pt.px;
+                        textItems[selectedIdx].y = pt.py;
+                        renderScene();
+                    }}
+                }} else if (e.touches.length >= 2 && selectedIdx >= 0 && textItems[selectedIdx]) {{
+                    const t0 = e.touches[0];
+                    const t1 = e.touches[1];
+                    const dx = t1.clientX - t0.clientX;
+                    const dy = t1.clientY - t0.clientY;
+                    const dist = Math.hypot(dx, dy) || 1;
+                    const rad = Math.atan2(dy, dx);
+                    textItems[selectedIdx].scale = Math.max(0.4, Math.min(3.5, +(pinchStartScale * (dist / pinchStartDist)).toFixed(2)));
+                    let dDeg = ((rad - pinchStartRad) * 180.0) / Math.PI;
+                    let nextAng = pinchStartAngle + dDeg;
+                    while (nextAng > 180) nextAng -= 360;
+                    while (nextAng < -180) nextAng += 360;
+                    textItems[selectedIdx].angle = Math.round(nextAng);
+                    renderScene();
+                }}
+            }}, {{ passive: false }});
+
+            canvas.addEventListener("touchend", function(e) {{
+                if (e.touches.length === 0) {{
+                    if (actionMode === "pen" || actionMode === "drag_existing") {{
+                        persistLocal();
+                    }}
+                    actionMode = null;
+                    currentStroke = null;
+                    pointerDownPos = null;
+                }}
+            }}, {{ passive: false }});
+        }})();
+        </script>
+        """
+        components.html(multi_stage_html, height=520)
+    else:
+        st.info(f"Slot #{cur_slot} khaali hai. Upar '📷 Camera' ya '📁 Gallery' dabayein.")
+
+    # Multiple Photos Strip (#1 to #10)
+    st.caption("Multiple Photos Strip (Slot chunein ya + se naya photo add karein):")
+    ms_cols = st.columns(MAX_PICS + 1)
+    for idx_m in range(1, MAX_PICS + 1):
+        has_img = st.session_state.pic_bytes_store.get(idx_m) is not None
+        lbl_m = f"#{idx_m}" if has_img else f"+{idx_m}"
+        if ms_cols[idx_m - 1].button(
+            lbl_m,
+            key=f"wa_ms_slot_{idx_m}",
+            use_container_width=True,
+            type="primary" if idx_m == cur_slot else "secondary"
+        ):
+            st.session_state.active_photo_slot = idx_m
             st.rerun()
-        if pos_row[1].button("Middle", key="wa_pos_mid", use_container_width=True):
-            st.session_state.wa_y_val = 48
-            st.rerun()
-        if pos_row[2].button("Bottom", key="wa_pos_bot", use_container_width=True):
-            st.session_state.wa_y_val = 84
-            st.rerun()
-        if pos_row[3].button("Center X", key="wa_pos_cx", use_container_width=True):
-            st.session_state.wa_x_val = 25
-            st.rerun()
 
-        st_c1, st_c2 = st.columns(2)
-        wa_x = st_c1.slider("Left-Right (%)", 0, 80, int(st.session_state.wa_x_val), key="wa_slider_x")
-        wa_y = st_c2.slider("Top-Bottom (%)", 0, 90, int(st.session_state.wa_y_val), key="wa_slider_y")
-        st.session_state.wa_x_val = wa_x
-        st.session_state.wa_y_val = wa_y
+    if ms_cols[MAX_PICS].button("🗑", key="wa_ms_del_cur", help="Remove current photo", use_container_width=True):
+        st.session_state.pic_bytes_store[cur_slot] = None
+        st.rerun()
 
-        st_c3, st_c4, st_c5 = st.columns([1, 1.2, 1])
-        wa_color = st_c3.color_picker("Colour", value="#FFEB3B", key="wa_text_color")
-        wa_size = st_c4.slider("Size (%)", 2, 12, 5, key="wa_text_size")
-        wa_box = st_c5.checkbox("Box", value=True, key="wa_text_box")
+    added_slots_list = [i for i in range(1, MAX_PICS + 1) if st.session_state.pic_bytes_store.get(i) is not None]
+    if added_slots_list:
+        th_cols = st.columns(min(5, len(added_slots_list)))
+        for t_i, s_no in enumerate(added_slots_list):
+            with th_cols[t_i % len(th_cols)]:
+                th_im = Image.open(io.BytesIO(st.session_state.pic_bytes_store[s_no])).convert("RGB")
+                st.image(th_im, caption=f"Photo #{s_no}", use_container_width=True)
 
-        with st.expander("Rotate / Crop / Light (Optional - Default Exact)", expanded=False):
-            e_c1, e_c2, e_c3 = st.columns(3)
-            wa_rot = e_c1.selectbox("Rotate", [0, 90, 180, 270], key="wa_rot_sel")
-            wa_flip = e_c2.selectbox("Flip", ["None", "Horizontal", "Vertical"], key="wa_flip_sel")
-            wa_zoom = e_c3.slider("Zoom", 1.0, 2.0, 1.0, 0.1, key="wa_zoom_sl")
-
-            e_c4, e_c5, e_c6 = st.columns(3)
-            wa_br = e_c4.slider("Brightness", 0.7, 1.4, 1.0, 0.1, key="wa_br_sl")
-            wa_ct = e_c5.slider("Contrast", 0.7, 1.4, 1.0, 0.1, key="wa_ct_sl")
-            wa_sh = e_c6.slider("Sharpness", 0.8, 1.6, 1.0, 0.1, key="wa_sh_sl")
-
-        edited_cur_bytes = None
-        edited_cur_img = None
-        if raw_cur_bytes is not None:
-            edited_cur_bytes, edited_cur_img = apply_photo_edits(
-                raw_cur_bytes,
-                rotate_deg=wa_rot,
-                flip_mode=wa_flip,
-                zoom_factor=wa_zoom,
-                brightness=wa_br,
-                contrast=wa_ct,
-                sharpness=wa_sh,
-                note_text=live_text,
-                x_pct=wa_x,
-                y_pct=wa_y,
-                font_size_pct=wa_size,
-                text_color=wa_color,
-                show_bg_box=wa_box
-            )
-            if st.button(f"Done / Save Edit to Slot {cur_slot}", type="primary", use_container_width=True, key="wa_commit_edit"):
-                st.session_state.pic_bytes_store[cur_slot] = edited_cur_bytes
-                st.session_state.wa_text_val = ""
-                st.success(f"Slot {cur_slot} par text/edit apply ho gaya!")
-                st.rerun()
-
-        st.markdown('</div>', unsafe_allow_html=True)
-
-    with stage_photo_col:
-        st.markdown('<div class="wa-stage-card">', unsafe_allow_html=True)
-        st.caption(f"Live Photo View - Slot {cur_slot} (Likhte hi yahin text dikhega)")
-        if edited_cur_img is not None:
-            st.image(edited_cur_img, use_container_width=True)
-            with st.expander("Full Screen / Enlarge View"):
-                st.image(edited_cur_img, use_container_width=True)
-        else:
-            st.info(f"Slot {cur_slot} abhi khaali hai. Right side se photo upload karein ya camera kholein.")
-        st.markdown('</div>', unsafe_allow_html=True)
-
-    # All Added Photos Overview Bar (Multiple photos ek saath dekhne ke liye)
-    filled_slot_nums = [i for i in range(1, MAX_PICS + 1) if st.session_state.pic_bytes_store.get(i) is not None]
-    if filled_slot_nums:
-        st.markdown("**Added Order Photos Preview:**")
-        ov_cols = st.columns(min(5, len(filled_slot_nums)))
-        for idx_o, s_n in enumerate(filled_slot_nums):
-            with ov_cols[idx_o % len(ov_cols)]:
-                ov_im = Image.open(io.BytesIO(st.session_state.pic_bytes_store[s_n])).convert("RGB")
-                st.image(ov_im, caption=f"Slot {s_n}", use_container_width=True)
+    st.markdown('</div>', unsafe_allow_html=True)
 
 def persist_all_pictures():
     paths = []
