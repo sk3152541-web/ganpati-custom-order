@@ -69,6 +69,20 @@ st.markdown("""
         color: #0b2545;
         margin-top: 6px;
     }
+    .wa-stage-card {
+        background-color: #111b21;
+        border: 2px solid #2b547e;
+        border-radius: 12px;
+        padding: 12px;
+        color: #ffffff;
+    }
+    .wa-panel-card {
+        background-color: #eef6fc;
+        border: 2px solid #1f4e78;
+        border-radius: 10px;
+        padding: 12px;
+        color: #0b2545;
+    }
     </style>
 """, unsafe_allow_html=True)
 
@@ -460,10 +474,10 @@ if "heads_config" not in st.session_state:
     st.session_state.heads_config = load_saved_heads_config()
 if "pic_bytes_store" not in st.session_state:
     st.session_state.pic_bytes_store = {i: None for i in range(1, MAX_PICS + 1)}
-if "pic_page" not in st.session_state:
-    st.session_state.pic_page = 0
-if "active_cam_slot" not in st.session_state:
-    st.session_state.active_cam_slot = None
+if "active_photo_slot" not in st.session_state:
+    st.session_state.active_photo_slot = 1
+if "show_slot_cam" not in st.session_state:
+    st.session_state.show_slot_cam = False
 if "selected_item" not in st.session_state:
     st.session_state.selected_item = "SHIRT"
 if "item_measurements" not in st.session_state:
@@ -490,8 +504,12 @@ if "last_saved_imgs" not in st.session_state:
     st.session_state.last_saved_imgs = []
 if "last_pdf_bytes" not in st.session_state:
     st.session_state.last_pdf_bytes = None
-if "collage_banner_text" not in st.session_state:
-    st.session_state.collage_banner_text = ""
+if "wa_text_val" not in st.session_state:
+    st.session_state.wa_text_val = ""
+if "wa_x_val" not in st.session_state:
+    st.session_state.wa_x_val = 6
+if "wa_y_val" not in st.session_state:
+    st.session_state.wa_y_val = 84
 
 form_defaults = {
     "f_order_no": None,
@@ -556,12 +574,14 @@ def reset_form_for_new_order():
     st.session_state.show_pdf_preview = False
     st.session_state.loaded_video_path = ""
     st.session_state.pic_bytes_store = {i: None for i in range(1, MAX_PICS + 1)}
-    st.session_state.pic_page = 0
-    st.session_state.active_cam_slot = None
+    st.session_state.active_photo_slot = 1
+    st.session_state.show_slot_cam = False
     st.session_state.last_saved_order = None
     st.session_state.last_saved_imgs = []
     st.session_state.last_pdf_bytes = None
-    st.session_state.collage_banner_text = ""
+    st.session_state.wa_text_val = ""
+    st.session_state.wa_x_val = 6
+    st.session_state.wa_y_val = 84
     st.session_state["f_order_no"] = get_next_order_no()
     st.session_state["f_sub_no"] = "1"
     st.session_state["f_cus_name"] = ""
@@ -681,7 +701,7 @@ def load_order_into_form(order_id):
             except Exception:
                 pass
 
-# --- IMAGE EDIT, TEXT ANNOTATION & PICCOLLAGE STUDIO HELPERS (TRUE COLOUR & HIGH PIXEL CLARITY) ---
+# --- WHATSAPP-STYLE LIVE PHOTO EDITOR HELPERS ---
 def load_font(size_px):
     font_candidates = [
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
@@ -729,7 +749,7 @@ def draw_label_on_image(
     if show_bg_box:
         overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
         ov_draw = ImageDraw.Draw(overlay)
-        ov_draw.rectangle(box_coords, fill=(0, 0, 0, 180))
+        ov_draw.rectangle(box_coords, fill=(0, 0, 0, 185))
         img = Image.alpha_composite(img.convert("RGBA"), overlay).convert("RGB")
         draw = ImageDraw.Draw(img)
 
@@ -745,8 +765,8 @@ def apply_photo_edits(
     contrast=1.0,
     sharpness=1.0,
     note_text="",
-    x_pct=8,
-    y_pct=85,
+    x_pct=6,
+    y_pct=84,
     font_size_pct=5,
     text_color="#FFEB3B",
     show_bg_box=True
@@ -790,111 +810,6 @@ def apply_photo_edits(
     out_buf = io.BytesIO()
     img.save(out_buf, format="PNG", optimize=False, compress_level=1)
     return out_buf.getvalue(), img
-
-def fit_image_cover_highres(pil_img, target_w, target_h):
-    if target_w <= 0 or target_h <= 0:
-        return pil_img
-    src_w, src_h = pil_img.size
-    if src_w <= 0 or src_h <= 0:
-        return Image.new("RGB", (max(1, target_w), max(1, target_h)), (255, 255, 255))
-    # Never upsample small images beyond original pixel density if it reduces sharpness; keep high quality cover
-    scale = max(target_w / src_w, target_h / src_h)
-    scaled_w = max(1, int(round(src_w * scale)))
-    scaled_h = max(1, int(round(src_h * scale)))
-    resized = pil_img.resize((scaled_w, scaled_h), Image.Resampling.LANCZOS)
-    left = max(0, (scaled_w - target_w) // 2)
-    top = max(0, (scaled_h - target_h) // 2)
-    return resized.crop((left, top, left + target_w, top + target_h))
-
-def build_piccollage_image(
-    pic_store,
-    selected_slots,
-    layout_mode="Auto Grid",
-    gap_px=14,
-    outer_border_px=18,
-    bg_hex="#FFFFFF",
-    header_info="",
-    collage_note="",
-    note_color="#FFEB3B",
-    note_size_pct=4,
-    note_x_pct=5,
-    note_y_pct=90,
-    note_bg=True,
-    sharpness=1.0,
-):
-    chosen_imgs = []
-    for s_idx in selected_slots:
-        b_data = pic_store.get(s_idx)
-        if b_data is not None:
-            try:
-                chosen_imgs.append((s_idx, Image.open(io.BytesIO(b_data)).convert("RGB")))
-            except Exception:
-                pass
-
-    if not chosen_imgs:
-        return None
-
-    count = len(chosen_imgs)
-    if layout_mode == "1x2 Side-by-Side":
-        cols, rows = 2, max(1, math.ceil(count / 2))
-    elif layout_mode == "2x1 Top-Bottom":
-        cols, rows = max(1, math.ceil(count / 2)), 2
-    elif layout_mode == "2x2 (Up to 4)":
-        cols, rows = 2, 2
-    elif layout_mode == "2x3 (Up to 6)":
-        cols, rows = 3, 2
-    else:
-        cols = 1 if count == 1 else (2 if count <= 4 else 3)
-        rows = max(1, math.ceil(count / cols))
-
-    # High-resolution cell canvas for crisp fabric & embroidery pixels
-    max_src_dim = max(max(im.size) for _, im in chosen_imgs)
-    cell_w = max(1200, min(1800, max_src_dim))
-    cell_h = cell_w
-    banner_h = 64 if (header_info or "").strip() else 0
-
-    canvas_w = outer_border_px * 2 + cols * cell_w + max(0, cols - 1) * gap_px
-    canvas_h = outer_border_px * 2 + banner_h + rows * cell_h + max(0, rows - 1) * gap_px
-
-    canvas = Image.new("RGB", (canvas_w, canvas_h), bg_hex)
-    draw = ImageDraw.Draw(canvas)
-
-    if banner_h > 0:
-        draw.rectangle([outer_border_px, outer_border_px, canvas_w - outer_border_px, outer_border_px + banner_h], fill="#1f4e78")
-        hdr_font = load_font(24)
-        draw.text((outer_border_px + 16, outer_border_px + 16), (header_info or "").strip(), fill="#FFFFFF", font=hdr_font)
-
-    grid_top = outer_border_px + banner_h + (10 if banner_h > 0 else 0)
-    tag_font = load_font(24)
-
-    for idx_c, (slot_no, p_img) in enumerate(chosen_imgs[: cols * rows]):
-        r_i = idx_c // cols
-        c_i = idx_c % cols
-        x_cell = outer_border_px + c_i * (cell_w + gap_px)
-        y_cell = grid_top + r_i * (cell_h + gap_px)
-
-        fitted = fit_image_cover_highres(p_img, cell_w, cell_h)
-        if sharpness and float(sharpness) != 1.0:
-            fitted = ImageEnhance.Sharpness(fitted).enhance(float(sharpness))
-        canvas.paste(fitted, (x_cell, y_cell))
-
-        badge_txt = f"#{slot_no}"
-        draw.rectangle([x_cell + 12, y_cell + 12, x_cell + 68, y_cell + 46], fill="#0b2545")
-        draw.text((x_cell + 20, y_cell + 16), badge_txt, fill="#FFFFFF", font=tag_font)
-
-    canvas = draw_label_on_image(
-        canvas,
-        note_text=collage_note,
-        x_pct=note_x_pct,
-        y_pct=note_y_pct,
-        font_size_pct=note_size_pct,
-        text_color=note_color,
-        show_bg_box=note_bg
-    )
-
-    buf = io.BytesIO()
-    canvas.save(buf, format="PNG", optimize=False, compress_level=1)
-    return buf.getvalue(), canvas
 
 # --- GANPATI TEXTILES PDF GENERATOR & PREVIEW RENDERER ---
 def safe_pdf_str(val):
@@ -1561,249 +1476,182 @@ with vid_right:
 
 st.markdown("---")
 
-# --- ROW 3: UP TO 10 PICTURE SLOTS (TRUE COLOUR & ORIGINAL PIXEL QUALITY) ---
+# --- WHATSAPP-STYLE LIVE PHOTO EDITOR + MULTIPLE ORDER PHOTOS STRIP ---
 added_count = sum(1 for v in st.session_state.pic_bytes_store.values() if v is not None)
+cur_slot = st.session_state.active_photo_slot
+if cur_slot not in range(1, MAX_PICS + 1):
+    cur_slot = 1
+    st.session_state.active_photo_slot = 1
+
 st.markdown(
-    f'<div class="section-bar">DESIGN & FABRIC PICTURES ({added_count}/{MAX_PICS} ADDED - CLICK SLOT CAMERA TO OPEN)</div>',
+    f'<div class="section-bar">ORDER PHOTOS & WHATSAPP LIVE EDITOR ({added_count}/{MAX_PICS} ADDED - ACTIVE: SLOT {cur_slot})</div>',
     unsafe_allow_html=True
 )
 
-nav1, nav2, nav3, nav4 = st.columns([1.2, 1.4, 1.4, 2])
-if nav1.button("Previous 4", use_container_width=True, disabled=(st.session_state.pic_page == 0 or is_order_locked)):
-    st.session_state.pic_page -= 1
-    st.session_state.active_cam_slot = None
-    st.rerun()
-
-if nav2.button("Next / Add More Pictures", use_container_width=True, disabled=(st.session_state.pic_page == 2 or is_order_locked)):
-    st.session_state.pic_page += 1
-    st.session_state.active_cam_slot = None
-    st.rerun()
-
-page_labels = {
-    0: "Slots 1 - 4",
-    1: "Slots 5 - 8",
-    2: "Slots 9 - 10"
-}
-chosen_view = nav3.selectbox(
-    "Slot Group",
-    options=[0, 1, 2],
-    index=st.session_state.pic_page,
-    format_func=lambda x: page_labels[x],
-    label_visibility="collapsed",
-    disabled=is_order_locked
-)
-if chosen_view != st.session_state.pic_page:
-    st.session_state.pic_page = chosen_view
-    st.session_state.active_cam_slot = None
-    st.rerun()
-
-slot_badges = " ".join([
-    f"[Slot {i}: {'OK' if st.session_state.pic_bytes_store[i] else 'Empty'}]"
-    for i in range(1, MAX_PICS + 1)
-])
-st.caption(f"Slots Status: {slot_badges}")
-
-start_slot = st.session_state.pic_page * 4 + 1
-end_slot = min(start_slot + 3, MAX_PICS)
-visible_slots = list(range(start_slot, end_slot + 1))
-
-img_cols = st.columns(4)
-for col_idx, slot_num in enumerate(visible_slots):
-    with img_cols[col_idx]:
-        st.markdown(f"**Picture Slot {slot_num}**")
-
-        if st.session_state.active_cam_slot == slot_num and not is_order_locked:
-            if st.button("Close Camera", key=f"close_cam_{slot_num}", use_container_width=True):
-                st.session_state.active_cam_slot = None
-                st.rerun()
-            cam_file = st.camera_input(
-                f"Take Photo {slot_num}",
-                key=f"pic_cam_single_{slot_num}"
-            )
-            if cam_file is not None:
-                st.session_state.pic_bytes_store[slot_num] = cam_file.getvalue()
-                st.session_state.active_cam_slot = None
-                st.rerun()
-        else:
-            if st.button("Open Camera", key=f"open_cam_{slot_num}", use_container_width=True, disabled=is_order_locked):
-                st.session_state.active_cam_slot = slot_num
-                st.rerun()
-
-        up_file = st.file_uploader(
-            f"Upload Picture {slot_num}",
-            type=["jpg", "jpeg", "png"],
-            key=f"pic_up_single_{slot_num}",
-            disabled=is_order_locked
-        )
-        if up_file is not None and not is_order_locked:
-            st.session_state.pic_bytes_store[slot_num] = up_file.getvalue()
-
-        current_bytes = st.session_state.pic_bytes_store.get(slot_num)
-        if current_bytes is not None:
-            preview_img = Image.open(io.BytesIO(current_bytes)).convert("RGB")
-            st.image(preview_img, use_container_width=True)
-
-            act_c1, act_c2 = st.columns(2)
-            with act_c1:
-                with st.expander("Enlarge"):
-                    st.image(preview_img, use_container_width=True)
-            with act_c2:
-                if st.button("Remove", key=f"rem_pic_{slot_num}", use_container_width=True, disabled=is_order_locked):
-                    st.session_state.pic_bytes_store[slot_num] = None
-                    st.rerun()
-
-# --- SINGLE PICCOLLAGE STUDIO SECTION (EXACT COLOUR + HIGH PIXEL CLARITY + TEXT WRITE) ---
-st.markdown("---")
-st.markdown('<div class="section-bar">PICCOLLAGE STUDIO - EXACT COLOUR, HIGH PIXEL & TEXT WRITE</div>', unsafe_allow_html=True)
-
-available_slots = [i for i in range(1, MAX_PICS + 1) if st.session_state.pic_bytes_store.get(i) is not None]
 if is_order_locked:
-    st.info("Order start karne ke baad PicCollage Studio open ho jayega.")
-elif not available_slots:
-    st.info("Photo edit ya collage banane ke liye upar kisi bhi Picture Slot mein photo upload karein ya camera se lein.")
+    st.info("Order start karne ke baad photo upload/edit open ho jayega.")
 else:
-    pc_left, pc_right = st.columns([1.25, 1.35])
+    # Multiple Photos Strip (1 to 10) - WhatsApp thumbnail strip jaisa
+    st.markdown("**Multiple Order Photos (Kisi bhi photo slot par click karke upar live edit/text likhein):**")
+    strip_cols = st.columns(MAX_PICS)
+    for s_idx in range(1, MAX_PICS + 1):
+        has_p = st.session_state.pic_bytes_store.get(s_idx) is not None
+        is_sel = (cur_slot == s_idx)
+        lbl = f"#{s_idx} {'[OK]' if has_p else '[+]'}"
+        if strip_cols[s_idx - 1].button(
+            lbl,
+            key=f"wa_strip_btn_{s_idx}",
+            use_container_width=True,
+            type="primary" if is_sel else "secondary"
+        ):
+            st.session_state.active_photo_slot = s_idx
+            st.session_state.show_slot_cam = False
+            st.rerun()
 
-    with pc_left:
-        selected_collage_slots = st.multiselect(
-            "Collage mein kaun-kaun si photos jodni hain:",
-            options=available_slots,
-            default=available_slots[: min(4, len(available_slots))],
-            format_func=lambda x: f"Slot {x}",
-            key="pc_selected_slots"
-        )
-        lc1, lc2, lc3 = st.columns(3)
-        collage_layout = lc1.selectbox(
-            "Collage Layout",
-            ["Auto Grid", "2x2 (Up to 4)", "2x3 (Up to 6)", "1x2 Side-by-Side", "2x1 Top-Bottom"],
-            key="pc_layout_mode"
-        )
-        gap_val = lc2.slider("Photo Gap (px)", 0, 40, 12, key="pc_gap_px")
-        border_val = lc3.slider("Outer Frame (px)", 0, 40, 16, key="pc_border_px")
+    # Main WhatsApp-Style Side-by-Side Stage: Photo Left/Center + Live Text & Edit Controls Right (No scrolling away from photo)
+    stage_photo_col, stage_ctrl_col = st.columns([1.45, 1.15])
 
-        fc1, fc2, fc3 = st.columns(3)
-        bg_choice = fc1.selectbox(
-            "Frame Colour",
-            ["White", "Cream", "Soft Blue", "Navy", "Black"],
-            key="pc_bg_choice"
-        )
-        bg_hex_map = {
-            "White": "#FFFFFF",
-            "Cream": "#FFF8E7",
-            "Soft Blue": "#DCEBFA",
-            "Navy": "#102A43",
-            "Black": "#111111",
-        }
-        # Default 1.0 = exact original sharpness & colour without artificial shift
-        collage_sharp = fc2.slider("Sharpness (1.0=Exact)", 0.8, 1.6, 1.0, 0.1, key="pc_sharpness")
-        include_order_strip = fc3.checkbox("Top Header Strip", value=True, key="pc_show_hdr")
-
-        st.markdown("**Quick Tailor Tags (Click karke Collage Text mein add karein):**")
-        qt1, qt2, qt3, qt4 = st.columns(4)
-        for q_btn, q_tag in [
-            (qt1, "AS PER PICTURE"),
-            (qt2, "SHADE MATCH"),
-            (qt3, "LOWER / DUPATTA"),
-            (qt4, "NO PADDING"),
-        ]:
-            if q_btn.button(f"+ {q_tag}", key=f"qtag_{q_tag}", use_container_width=True):
-                cur_n = st.session_state.get("collage_banner_text", "").strip()
-                st.session_state.collage_banner_text = f"{cur_n} | {q_tag}".strip(" |")
-                st.rerun()
-
-        collage_note_txt = st.text_input(
-            "Collage / Photo par likhne ke liye Text:",
-            value=st.session_state.collage_banner_text,
-            placeholder="e.g. As Per Picture / Neck 7in / Shade #102",
-            key="pc_note_input"
-        )
-        st.session_state.collage_banner_text = collage_note_txt
-
-        nc1, nc2, nc3 = st.columns(3)
-        c_txt_col = nc1.color_picker("Text Colour", value="#FFEB3B", key="pc_txt_color")
-        c_txt_sz = nc2.slider("Text Size (%)", 2, 12, 4, key="pc_txt_size")
-        c_txt_bg = nc3.checkbox("Dark Box", value=True, key="pc_txt_bg")
-
-        np1, np2 = st.columns(2)
-        c_txt_x = np1.slider("Text Left-Right (%)", 0, 85, 5, key="pc_txt_x")
-        c_txt_y = np2.slider("Text Top-Bottom (%)", 0, 92, 88, key="pc_txt_y")
-
-        with st.expander("Single Photo Edit (Rotate / Flip / Zoom / Brightness / Contrast / Sharpness)", expanded=False):
-            edit_slot_no = st.selectbox(
-                "Kaun si photo edit karni hai?",
-                options=available_slots,
-                format_func=lambda x: f"Slot {x}",
-                key="pc_single_edit_slot"
-            )
-            se1, se2, se3 = st.columns(3)
-            s_rot = se1.selectbox("Rotate", [0, 90, 180, 270], key="pc_s_rot")
-            s_flip = se2.selectbox("Flip", ["None", "Horizontal", "Vertical"], key="pc_s_flip")
-            s_zoom = se3.slider("Zoom", 1.0, 2.0, 1.0, 0.1, key="pc_s_zoom")
-
-            se4, se5, se6 = st.columns(3)
-            s_br = se4.slider("Brightness", 0.7, 1.4, 1.0, 0.1, key="pc_s_br")
-            s_ct = se5.slider("Contrast", 0.7, 1.4, 1.0, 0.1, key="pc_s_ct")
-            s_sh = se6.slider("Sharpness", 0.8, 1.6, 1.0, 0.1, key="pc_s_sh")
-
-            if st.button(f"Apply Edit to Slot {edit_slot_no}", use_container_width=True, key="pc_apply_single_edit"):
-                raw_s = st.session_state.pic_bytes_store.get(edit_slot_no)
-                if raw_s is not None:
-                    new_s_bytes, _ = apply_photo_edits(
-                        raw_s,
-                        rotate_deg=s_rot,
-                        flip_mode=s_flip,
-                        zoom_factor=s_zoom,
-                        brightness=s_br,
-                        contrast=s_ct,
-                        sharpness=s_sh,
-                        note_text="",
-                    )
-                    st.session_state.pic_bytes_store[edit_slot_no] = new_s_bytes
-                    st.success(f"Slot {edit_slot_no} update ho gaya!")
+    with stage_ctrl_col:
+        st.markdown('<div class="wa-panel-card">', unsafe_allow_html=True)
+        st.markdown(f"**Slot {cur_slot} - Add / Replace Photo**")
+        add_c1, add_c2 = st.columns(2)
+        with add_c1:
+            if st.session_state.show_slot_cam:
+                if st.button("Close Camera", key="wa_close_cam", use_container_width=True):
+                    st.session_state.show_slot_cam = False
+                    st.rerun()
+            else:
+                if st.button("Open Camera", key="wa_open_cam", use_container_width=True):
+                    st.session_state.show_slot_cam = True
+                    st.rerun()
+        with add_c2:
+            if st.session_state.pic_bytes_store.get(cur_slot) is not None:
+                if st.button("Remove Photo", key="wa_rem_cur_photo", use_container_width=True):
+                    st.session_state.pic_bytes_store[cur_slot] = None
                     st.rerun()
 
-    with pc_right:
-        hdr_strip_str = ""
-        if include_order_strip:
-            hdr_strip_str = f"GANPATI TEXTILES | Order #{order_no}/{sub_no} | {cus_name.strip() or 'Customer'} | {design_no.strip()}"
-
-        collage_bytes, collage_img = build_piccollage_image(
-            st.session_state.pic_bytes_store,
-            selected_collage_slots,
-            layout_mode=collage_layout,
-            gap_px=gap_val,
-            outer_border_px=border_val,
-            bg_hex=bg_hex_map.get(bg_choice, "#FFFFFF"),
-            header_info=hdr_strip_str,
-            collage_note=collage_note_txt,
-            note_color=c_txt_col,
-            note_size_pct=c_txt_sz,
-            note_x_pct=c_txt_x,
-            note_y_pct=c_txt_y,
-            note_bg=c_txt_bg,
-            sharpness=collage_sharp,
-        )
-
-        if collage_img is not None and collage_bytes is not None:
-            st.image(collage_img, caption="Live PicCollage Preview (True Colour & High Pixel)", use_container_width=True)
-            ca1, ca2 = st.columns(2)
-            ca1.download_button(
-                label="Download Collage PNG",
-                data=collage_bytes,
-                file_name=f"Order_{order_no}_{sub_no}_PicCollage.png",
-                mime="image/png",
-                use_container_width=True,
-                type="primary",
-                key="dl_piccollage_png"
-            )
-            empty_slots = [i for i in range(1, MAX_PICS + 1) if st.session_state.pic_bytes_store.get(i) is None]
-            target_save_slot = empty_slots[0] if empty_slots else MAX_PICS
-            if ca2.button(f"Save Collage to Slot {target_save_slot}", use_container_width=True, key="save_collage_to_slot"):
-                st.session_state.pic_bytes_store[target_save_slot] = collage_bytes
-                st.success(f"Collage Slot {target_save_slot} mein set ho gaya! Ab Save dabane par order ke saath save ho jayega.")
+        if st.session_state.show_slot_cam:
+            cam_shot = st.camera_input(f"Capture Slot {cur_slot}", key=f"wa_cam_input_{cur_slot}")
+            if cam_shot is not None:
+                st.session_state.pic_bytes_store[cur_slot] = cam_shot.getvalue()
+                st.session_state.show_slot_cam = False
                 st.rerun()
+
+        up_photo = st.file_uploader(
+            f"Upload Photo for Slot {cur_slot}",
+            type=["jpg", "jpeg", "png"],
+            key=f"wa_up_file_{cur_slot}"
+        )
+        if up_photo is not None:
+            st.session_state.pic_bytes_store[cur_slot] = up_photo.getvalue()
+
+        raw_cur_bytes = st.session_state.pic_bytes_store.get(cur_slot)
+
+        st.markdown("---")
+        st.markdown("**Aa - Live Text / Note on Photo (Seedha photo par dikhega):**")
+
+        # Quick preset buttons for fast tailoring notes
+        q_row = st.columns(3)
+        for qb, qtxt in [
+            (q_row[0], "AS PER PICTURE"),
+            (q_row[1], "SHADE MATCH"),
+            (q_row[2], "NECK / SLEEVE"),
+        ]:
+            if qb.button(qtxt, key=f"wa_preset_{qtxt}", use_container_width=True):
+                st.session_state.wa_text_val = qtxt
+                st.rerun()
+
+        live_text = st.text_input(
+            "Likhein (Type text to place on photo):",
+            value=st.session_state.wa_text_val,
+            placeholder="e.g. As Per Picture / Shade #204",
+            key="wa_live_text_input"
+        )
+        st.session_state.wa_text_val = live_text
+
+        # Quick position buttons like moving text on WhatsApp photo
+        pos_row = st.columns(4)
+        if pos_row[0].button("Top", key="wa_pos_top", use_container_width=True):
+            st.session_state.wa_y_val = 8
+            st.rerun()
+        if pos_row[1].button("Middle", key="wa_pos_mid", use_container_width=True):
+            st.session_state.wa_y_val = 48
+            st.rerun()
+        if pos_row[2].button("Bottom", key="wa_pos_bot", use_container_width=True):
+            st.session_state.wa_y_val = 84
+            st.rerun()
+        if pos_row[3].button("Center X", key="wa_pos_cx", use_container_width=True):
+            st.session_state.wa_x_val = 25
+            st.rerun()
+
+        st_c1, st_c2 = st.columns(2)
+        wa_x = st_c1.slider("Left-Right (%)", 0, 80, int(st.session_state.wa_x_val), key="wa_slider_x")
+        wa_y = st_c2.slider("Top-Bottom (%)", 0, 90, int(st.session_state.wa_y_val), key="wa_slider_y")
+        st.session_state.wa_x_val = wa_x
+        st.session_state.wa_y_val = wa_y
+
+        st_c3, st_c4, st_c5 = st.columns([1, 1.2, 1])
+        wa_color = st_c3.color_picker("Colour", value="#FFEB3B", key="wa_text_color")
+        wa_size = st_c4.slider("Size (%)", 2, 12, 5, key="wa_text_size")
+        wa_box = st_c5.checkbox("Box", value=True, key="wa_text_box")
+
+        with st.expander("Rotate / Crop / Light (Optional - Default Exact)", expanded=False):
+            e_c1, e_c2, e_c3 = st.columns(3)
+            wa_rot = e_c1.selectbox("Rotate", [0, 90, 180, 270], key="wa_rot_sel")
+            wa_flip = e_c2.selectbox("Flip", ["None", "Horizontal", "Vertical"], key="wa_flip_sel")
+            wa_zoom = e_c3.slider("Zoom", 1.0, 2.0, 1.0, 0.1, key="wa_zoom_sl")
+
+            e_c4, e_c5, e_c6 = st.columns(3)
+            wa_br = e_c4.slider("Brightness", 0.7, 1.4, 1.0, 0.1, key="wa_br_sl")
+            wa_ct = e_c5.slider("Contrast", 0.7, 1.4, 1.0, 0.1, key="wa_ct_sl")
+            wa_sh = e_c6.slider("Sharpness", 0.8, 1.6, 1.0, 0.1, key="wa_sh_sl")
+
+        edited_cur_bytes = None
+        edited_cur_img = None
+        if raw_cur_bytes is not None:
+            edited_cur_bytes, edited_cur_img = apply_photo_edits(
+                raw_cur_bytes,
+                rotate_deg=wa_rot,
+                flip_mode=wa_flip,
+                zoom_factor=wa_zoom,
+                brightness=wa_br,
+                contrast=wa_ct,
+                sharpness=wa_sh,
+                note_text=live_text,
+                x_pct=wa_x,
+                y_pct=wa_y,
+                font_size_pct=wa_size,
+                text_color=wa_color,
+                show_bg_box=wa_box
+            )
+            if st.button(f"Done / Save Edit to Slot {cur_slot}", type="primary", use_container_width=True, key="wa_commit_edit"):
+                st.session_state.pic_bytes_store[cur_slot] = edited_cur_bytes
+                st.session_state.wa_text_val = ""
+                st.success(f"Slot {cur_slot} par text/edit apply ho gaya!")
+                st.rerun()
+
+        st.markdown('</div>', unsafe_allow_html=True)
+
+    with stage_photo_col:
+        st.markdown('<div class="wa-stage-card">', unsafe_allow_html=True)
+        st.caption(f"Live Photo View - Slot {cur_slot} (Likhte hi yahin text dikhega)")
+        if edited_cur_img is not None:
+            st.image(edited_cur_img, use_container_width=True)
+            with st.expander("Full Screen / Enlarge View"):
+                st.image(edited_cur_img, use_container_width=True)
         else:
-            st.warning("Kam se kam 1 photo select karein.")
+            st.info(f"Slot {cur_slot} abhi khaali hai. Right side se photo upload karein ya camera kholein.")
+        st.markdown('</div>', unsafe_allow_html=True)
+
+    # All Added Photos Overview Bar (Multiple photos ek saath dekhne ke liye)
+    filled_slot_nums = [i for i in range(1, MAX_PICS + 1) if st.session_state.pic_bytes_store.get(i) is not None]
+    if filled_slot_nums:
+        st.markdown("**Added Order Photos Preview:**")
+        ov_cols = st.columns(min(5, len(filled_slot_nums)))
+        for idx_o, s_n in enumerate(filled_slot_nums):
+            with ov_cols[idx_o % len(ov_cols)]:
+                ov_im = Image.open(io.BytesIO(st.session_state.pic_bytes_store[s_n])).convert("RGB")
+                st.image(ov_im, caption=f"Slot {s_n}", use_container_width=True)
 
 def persist_all_pictures():
     paths = []
