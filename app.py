@@ -5,7 +5,7 @@ import json
 import base64
 import pandas as pd
 from datetime import datetime, date
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image
 import io
 import os
 import urllib.parse
@@ -78,25 +78,46 @@ st.markdown("""
     }
     @media (max-width: 768px) {
         .block-container {
-            padding-left: 0.45rem !important;
-            padding-right: 0.45rem !important;
-            padding-top: 0.6rem !important;
+            padding-left: 0.25rem !important;
+            padding-right: 0.25rem !important;
+            padding-top: 0.35rem !important;
+            padding-bottom: 1rem !important;
+            max-width: 100vw !important;
         }
         .wa-cam-shell {
-            padding: 6px !important;
-            border-radius: 8px !important;
+            width: 100% !important;
+            min-height: 92dvh !important;
+            padding: 8px !important;
+            border-radius: 0px !important;
+            background-color: #0b141a !important;
+            border: none !important;
         }
         div[data-testid="stCameraInput"] {
             width: 100% !important;
+            margin: 0 auto !important;
         }
-        div[data-testid="stCameraInput"] > div,
+        div[data-testid="stCameraInput"] > div {
+            width: 100% !important;
+            max-width: 100% !important;
+        }
         div[data-testid="stCameraInput"] video,
         div[data-testid="stCameraInput"] img {
             width: 100% !important;
             max-width: 100% !important;
-            min-height: 62vh !important;
+            height: 74dvh !important;
+            min-height: 74dvh !important;
+            max-height: 74dvh !important;
             object-fit: cover !important;
             border-radius: 8px !important;
+        }
+        div[data-testid="stCameraInput"] button {
+            width: 100% !important;
+            min-height: 44px !important;
+            font-weight: 700 !important;
+        }
+        div[data-testid="stIFrame"] > iframe {
+            width: 100% !important;
+            min-height: 74dvh !important;
         }
         div[data-testid="stHorizontalBlock"] {
             flex-wrap: wrap !important;
@@ -204,7 +225,6 @@ components.html("""
             const active = doc.activeElement;
             if (!active) return;
             if (active.closest("[data-testid='stSidebar']")) return;
-            if (active.id === "wa_direct_live_text" || active.id === "wa_edit_selected_text") return;
 
             const isInput = active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT";
             if (!isInput) return;
@@ -516,16 +536,20 @@ if "wa_gallery_active" not in st.session_state:
     st.session_state.wa_gallery_active = False
 if "wa_draw_tool" not in st.session_state:
     st.session_state.wa_draw_tool = "text"
-if "wa_live_text" not in st.session_state:
-    st.session_state.wa_live_text = ""
+if "wa_spawn_tick" not in st.session_state:
+    st.session_state.wa_spawn_tick = 0
 if "wa_live_color" not in st.session_state:
-    st.session_state.wa_live_color = "#111111"
+    st.session_state.wa_live_color = "#D32F2F"
 if "wa_box_color" not in st.session_state:
     st.session_state.wa_box_color = "#FFE047"
+if "wa_bg_mode" not in st.session_state:
+    st.session_state.wa_bg_mode = "solid"
 if "wa_font_style" not in st.session_state:
     st.session_state.wa_font_style = "sans"
-if "wa_no_box" not in st.session_state:
-    st.session_state.wa_no_box = False
+if "wa_text_format" not in st.session_state:
+    st.session_state.wa_text_format = "bold"
+if "wa_text_case" not in st.session_state:
+    st.session_state.wa_text_case = "upper"
 if "wa_pen_color" not in st.session_state:
     st.session_state.wa_pen_color = "#FF2E2E"
 if "wa_history_tick" not in st.session_state:
@@ -626,11 +650,13 @@ def reset_form_for_new_order():
     st.session_state.wa_cam_active = False
     st.session_state.wa_gallery_active = False
     st.session_state.wa_draw_tool = "text"
-    st.session_state.wa_live_text = ""
-    st.session_state.wa_live_color = "#111111"
+    st.session_state.wa_spawn_tick = 0
+    st.session_state.wa_live_color = "#D32F2F"
     st.session_state.wa_box_color = "#FFE047"
+    st.session_state.wa_bg_mode = "solid"
     st.session_state.wa_font_style = "sans"
-    st.session_state.wa_no_box = False
+    st.session_state.wa_text_format = "bold"
+    st.session_state.wa_text_case = "upper"
     st.session_state.wa_pen_color = "#FF2E2E"
     st.session_state.wa_history_tick += 1
     st.session_state.last_saved_order = None
@@ -1445,7 +1471,7 @@ with vid_right:
 
 st.markdown("---")
 
-# --- FULL PICCOLLAGE PHOTO + TEXT + FREESTYLE + 4-EDGE STRETCH + PEN + ERASER + UNDO/REDO ---
+# --- FULL-SCREEN MOBILE CAMERA + PICCOLLAGE STUDIO ---
 added_count = sum(1 for v in st.session_state.pic_bytes_store.values() if v is not None)
 cur_slot = st.session_state.active_photo_slot
 if cur_slot not in range(1, MAX_PICS + 1):
@@ -1456,7 +1482,7 @@ cur_tool = st.session_state.wa_draw_tool
 is_fs_mode = bool(st.session_state.freestyle_active)
 
 st.markdown(
-    f'<div class="section-bar">PICCOLLAGE STUDIO - 4-EDGE STRETCH, MULTI-PHOTO, TEXT EDIT/DELETE, PEN & ERASER ({added_count}/{MAX_PICS} PHOTOS - SLOT #{cur_slot})</div>',
+    f'<div class="section-bar">PICCOLLAGE STUDIO - FULL MOBILE CAMERA, 4-EDGE STRETCH, TEXT & TOOLS ({added_count}/{MAX_PICS} PHOTOS - SLOT #{cur_slot})</div>',
     unsafe_allow_html=True
 )
 
@@ -1466,7 +1492,7 @@ else:
     st.markdown('<div class="wa-cam-shell">', unsafe_allow_html=True)
 
     st.markdown('<div class="wa-compact-bar">', unsafe_allow_html=True)
-    tb1, tb2, tb3, tb4, tb5, tb6, tb7, tb8 = st.columns([1, 1, 1.05, 0.9, 0.95, 0.75, 0.75, 0.85])
+    tb1, tb2, tb3, tb4, tb5, tb6, tb7, tb8 = st.columns([0.95, 0.9, 1.0, 0.9, 0.85, 0.9, 0.7, 0.7])
     if tb1.button("📷 Cam", key="wa_bar_cam", use_container_width=True, type="primary" if st.session_state.wa_cam_active else "secondary"):
         st.session_state.wa_cam_active = not st.session_state.wa_cam_active
         if st.session_state.wa_cam_active:
@@ -1479,33 +1505,32 @@ else:
             st.session_state.wa_cam_active = False
         st.rerun()
 
-    if tb3.button("🧩 FreeStyle", key="wa_bar_fs", use_container_width=True, type="primary" if is_fs_mode else "secondary"):
+    if tb3.button("Aa Text", key="wa_bar_txt_icon", use_container_width=True, type="primary" if cur_tool == "text" else "secondary"):
+        st.session_state.wa_draw_tool = "text"
+        st.session_state.wa_spawn_tick = int(st.session_state.wa_spawn_tick) + 1
+        st.rerun()
+
+    if tb4.button("🧩 FreeStyle", key="wa_bar_fs", use_container_width=True, type="primary" if is_fs_mode else "secondary"):
         st.session_state.freestyle_active = not is_fs_mode
         if st.session_state.freestyle_active and not st.session_state.freestyle_photos:
             existing_p = [v for v in st.session_state.pic_bytes_store.values() if v is not None]
             st.session_state.freestyle_photos = existing_p[:6]
         st.rerun()
 
-    if tb4.button("✏️ Pen", key="wa_bar_pen", use_container_width=True, type="primary" if cur_tool == "pen" else "secondary"):
+    if tb5.button("✏️ Pen", key="wa_bar_pen", use_container_width=True, type="primary" if cur_tool == "pen" else "secondary"):
         st.session_state.wa_draw_tool = "text" if cur_tool == "pen" else "pen"
         st.rerun()
 
-    if tb5.button("🧽 Eraser", key="wa_bar_ers", use_container_width=True, type="primary" if cur_tool == "eraser" else "secondary"):
+    if tb6.button("🧽 Eraser", key="wa_bar_ers", use_container_width=True, type="primary" if cur_tool == "eraser" else "secondary"):
         st.session_state.wa_draw_tool = "text" if cur_tool == "eraser" else "eraser"
         st.rerun()
 
-    undo_clicked = tb6.button("↩️", key="wa_bar_undo", help="Undo", use_container_width=True)
-    redo_clicked = tb7.button("↪️", key="wa_bar_redo", help="Redo", use_container_width=True)
-
-    if tb8.button("↻ Rot", key="wa_bar_rot", use_container_width=True):
-        raw_now = st.session_state.pic_bytes_store.get(cur_slot)
-        if raw_now is not None:
-            st.session_state.pic_bytes_store[cur_slot] = transform_wa_photo(raw_now, "rot90")
-            st.rerun()
+    undo_clicked = tb7.button("↩️", key="wa_bar_undo", help="Undo", use_container_width=True)
+    redo_clicked = tb8.button("↪️", key="wa_bar_redo", help="Redo", use_container_width=True)
     st.markdown('</div>', unsafe_allow_html=True)
 
     if st.session_state.wa_cam_active:
-        cam_snap = st.camera_input(f"Full Camera View - Slot #{cur_slot}", key=f"wa_inline_cam_{cur_slot}")
+        cam_snap = st.camera_input(f"Full Screen Camera - Slot #{cur_slot}", key=f"wa_inline_cam_{cur_slot}")
         if cam_snap is not None:
             st.session_state.pic_bytes_store[cur_slot] = cam_snap.getvalue()
             if is_fs_mode:
@@ -1567,46 +1592,41 @@ else:
         has_stage_content = cur_raw_bytes is not None
         single_b64 = encode_jpeg_b64(cur_raw_bytes, max_w=900) if has_stage_content else ""
 
-    if has_stage_content:
-        t_row1, t_row2, t_row3, t_row4, t_row5 = st.columns([2.4, 0.6, 0.6, 0.6, 1.0])
-        typed_val = t_row1.text_input(
-            "Text",
-            value=st.session_state.wa_live_text,
-            placeholder="Text likhein aur photo/collage par tap karein (jitni baar chahein)...",
-            label_visibility="collapsed",
-            key="wa_direct_live_text"
-        )
-        st.session_state.wa_live_text = typed_val
-
-        st.session_state.wa_box_color = t_row2.color_picker(
-            "Box Color",
+    if has_stage_content and not st.session_state.wa_cam_active:
+        st_c1, st_c2, st_c3, st_c4, st_c5, st_c6, st_c7 = st.columns([0.55, 1.0, 0.55, 1.05, 0.85, 1.0, 0.95])
+        st.session_state.wa_box_color = st_c1.color_picker(
+            "BG Color",
             value=st.session_state.wa_box_color,
             label_visibility="collapsed",
             key="wa_direct_box_col"
         )
-        st.session_state.wa_live_color = t_row3.color_picker(
+        bg_mode_choice = st_c2.selectbox(
+            "BG Style",
+            ["solid", "semi", "outline", "none"],
+            index=["solid", "semi", "outline", "none"].index(st.session_state.wa_bg_mode),
+            format_func=lambda m: {"solid": "BG: Solid", "semi": "BG: Semi", "outline": "BG: Border", "none": "BG: None"}[m],
+            label_visibility="collapsed",
+            key="wa_bg_mode_sel"
+        )
+        st.session_state.wa_bg_mode = bg_mode_choice
+
+        st.session_state.wa_live_color = st_c3.color_picker(
             "Text Color",
             value=st.session_state.wa_live_color,
             label_visibility="collapsed",
             key="wa_direct_txt_col"
         )
-        st.session_state.wa_pen_color = t_row4.color_picker(
-            "Pen Color",
-            value=st.session_state.wa_pen_color,
+        fmt_choice = st_c4.selectbox(
+            "Text Format",
+            ["bold", "italic", "bold_italic", "underline"],
+            index=["bold", "italic", "bold_italic", "underline"].index(st.session_state.wa_text_format),
+            format_func=lambda f: {"bold": "Fmt: Bold", "italic": "Fmt: Italic", "bold_italic": "Fmt: B+I", "underline": "Fmt: Underline"}[f],
             label_visibility="collapsed",
-            key="wa_direct_pen_col"
+            key="wa_fmt_sel"
         )
-        pen_clr_clicked = t_row5.button("Clear All", key="wa_clear_pen_btn", use_container_width=True)
+        st.session_state.wa_text_format = fmt_choice
 
-        ed_c1, ed_c2, ed_c3, ed_c4, ed_c5 = st.columns([2.2, 0.85, 0.75, 0.75, 0.8])
-        edited_sel_val = ed_c1.text_input(
-            "Edit Selected Text",
-            value="",
-            placeholder="Selected text ki spelling badalne ke liye yahan likhein...",
-            label_visibility="collapsed",
-            key="wa_edit_selected_text"
-        )
-        font_choice = ed_c2.selectbox(
+        font_choice = st_c5.selectbox(
             "Font",
             ["sans", "serif", "mono"],
             index=["sans", "serif", "mono"].index(st.session_state.wa_font_style),
@@ -1615,42 +1635,47 @@ else:
         )
         st.session_state.wa_font_style = font_choice
 
-        no_box_flag = ed_c3.checkbox("No Box", value=st.session_state.wa_no_box, key="wa_no_box_chk")
-        st.session_state.wa_no_box = no_box_flag
+        case_choice = st_c6.selectbox(
+            "Case",
+            ["normal", "upper", "lower", "title"],
+            index=["normal", "upper", "lower", "title"].index(st.session_state.wa_text_case),
+            format_func=lambda c: {"normal": "Aa: Normal", "upper": "AA: CAPITAL", "lower": "aa: small", "title": "Aa: Title"}[c],
+            label_visibility="collapsed",
+            key="wa_case_sel"
+        )
+        st.session_state.wa_text_case = case_choice
+        pen_clr_clicked = st_c7.button("Clear All", key="wa_clear_pen_btn", use_container_width=True)
 
-        update_sel_clicked = ed_c4.button("Update", key="wa_update_sel_btn", use_container_width=True)
-        del_sel_clicked = ed_c5.button("Del Text", key="wa_del_sel_btn", use_container_width=True)
-
-        js_text = json.dumps(typed_val or "")
-        js_edit_text = json.dumps(edited_sel_val or "")
-        js_txt_color = json.dumps(st.session_state.wa_live_color or "#111111")
+        js_txt_color = json.dumps(st.session_state.wa_live_color or "#D32F2F")
         js_box_color = json.dumps(st.session_state.wa_box_color or "#FFE047")
+        js_bg_mode = json.dumps(bg_mode_choice or "solid")
         js_font_style = json.dumps(font_choice or "sans")
-        js_no_box = "true" if no_box_flag else "false"
+        js_text_fmt = json.dumps(fmt_choice or "bold")
+        js_text_case = json.dumps(case_choice or "upper")
         js_pen_color = json.dumps(st.session_state.wa_pen_color or "#FF2E2E")
         js_draw_tool = json.dumps(cur_tool)
         js_is_fs = "true" if is_fs_mode else "false"
         js_single_b64 = json.dumps(single_b64)
         js_fs_list = json.dumps(fs_b64_list)
+        js_spawn_tick = int(st.session_state.wa_spawn_tick)
 
         js_clear_cmd = "true" if pen_clr_clicked else "false"
         js_undo_cmd = "true" if undo_clicked else "false"
         js_redo_cmd = "true" if redo_clicked else "false"
-        js_update_cmd = "true" if (update_sel_clicked and (edited_sel_val or "").strip()) else "false"
-        js_del_cmd = "true" if del_sel_clicked else "false"
 
-        cmd_bump = 1 if (pen_clr_clicked or undo_clicked or redo_clicked or del_sel_clicked or (update_sel_clicked and (edited_sel_val or "").strip())) else 0
+        cmd_bump = 1 if (pen_clr_clicked or undo_clicked or redo_clicked) else 0
         js_cmd_seq = int(st.session_state.wa_history_tick) + cmd_bump
         if cmd_bump:
             st.session_state.wa_history_tick = js_cmd_seq
 
+        style_sync_key = f"{js_cmd_seq}_{bg_mode_choice}_{fmt_choice}_{font_choice}_{case_choice}_{st.session_state.wa_box_color}_{st.session_state.wa_live_color}"
         stage_key_id = f"fs_{len(fs_b64_list)}" if is_fs_mode else f"slot_{cur_slot}"
 
         complete_stage_html = f"""
         <div style="text-align:center;">
-            <canvas id="waCompleteCanvas_{stage_key_id}" style="width:100%;min-height:62vh;max-height:80vh;border-radius:10px;border:1px solid #2a3942;touch-action:none;cursor:{"crosshair" if cur_tool in ("pen", "eraser") else "grab"};background:#f4f6f9;"></canvas>
+            <canvas id="waCompleteCanvas_{stage_key_id}" tabindex="0" style="width:100%;height:74dvh;min-height:480px;max-height:84dvh;border-radius:10px;border:1px solid #2a3942;touch-action:none;cursor:{"crosshair" if cur_tool in ("pen", "eraser") else "grab"};background:#f4f6f9;outline:none;"></canvas>
             <div style="margin-top:6px;font-size:12px;color:#aebac1;">
-                {"<b>4-EDGE STRETCH + FREESTYLE:</b> Top/Bottom/Left/Right edge handles se photo chhoti/badi stretch karein • Right ⤢ se rotate/scale • Center se move • ✕ se delete" if is_fs_mode else "<b>PICCOLLAGE TEXT & TOOLS:</b> Box mein text likh kar photo par tap karein • Center se move • Left | handle se width/wrap • Right ⤢ se resize/rotate • ✕ se text delete • ✏️ Pen & 🧽 Eraser"}
+                <b>Cursor Active:</b> Text ke andar cursor (|) dikhega • Click karne par text hilenga nahi • Rotate/Align karte waqt 0° par alignment line dikhegi
             </div>
         </div>
         <script>
@@ -1658,24 +1683,25 @@ else:
             const canvas = document.getElementById("waCompleteCanvas_{stage_key_id}");
             if (!canvas) return;
             const ctx = canvas.getContext("2d");
-            const doc = window.parent.document;
 
             const isFreeStyle = {js_is_fs};
             const singleB64 = {js_single_b64};
             const fsB64List = {js_fs_list};
 
-            const stateKey = "ganpati_wa_pc_v4_{order_no}_{sub_no}_{stage_key_id}";
-            const histKey = "ganpati_wa_pc_hist_v4_{order_no}_{sub_no}_{stage_key_id}";
-            const seqKey = "ganpati_wa_pc_seq_v4_{order_no}_{sub_no}_{stage_key_id}";
+            const stateKey = "ganpati_wa_pc_v13_{order_no}_{sub_no}_{stage_key_id}";
+            const histKey = "ganpati_wa_pc_hist_v13_{order_no}_{sub_no}_{stage_key_id}";
+            const seqKey = "ganpati_wa_pc_seq_v13_{order_no}_{sub_no}_{stage_key_id}";
+            const spawnKey = "ganpati_wa_pc_spawn_v13_{order_no}_{sub_no}_{stage_key_id}";
+            const styleKey = "ganpati_wa_pc_style_v13_{order_no}_{sub_no}_{stage_key_id}";
 
             function defaultPhotos() {{
                 const presets = [
-                    {{ x: 28.0, y: 30.0, wScale: 0.72, hScale: 0.72, angle: -4 }},
-                    {{ x: 72.0, y: 30.0, wScale: 0.72, hScale: 0.72, angle: 4 }},
-                    {{ x: 28.0, y: 72.0, wScale: 0.72, hScale: 0.72, angle: 3 }},
-                    {{ x: 72.0, y: 72.0, wScale: 0.72, hScale: 0.72, angle: -3 }},
+                    {{ x: 28.0, y: 30.0, wScale: 0.72, hScale: 0.72, angle: 0 }},
+                    {{ x: 72.0, y: 30.0, wScale: 0.72, hScale: 0.72, angle: 0 }},
+                    {{ x: 28.0, y: 72.0, wScale: 0.72, hScale: 0.72, angle: 0 }},
+                    {{ x: 72.0, y: 72.0, wScale: 0.72, hScale: 0.72, angle: 0 }},
                     {{ x: 50.0, y: 50.0, wScale: 0.76, hScale: 0.76, angle: 0 }},
-                    {{ x: 50.0, y: 24.0, wScale: 0.68, hScale: 0.68, angle: 2 }},
+                    {{ x: 50.0, y: 24.0, wScale: 0.68, hScale: 0.68, angle: 0 }},
                 ];
                 const arr = [];
                 for (let i = 0; i < fsB64List.length; i++) {{
@@ -1737,47 +1763,49 @@ else:
             let photoCards = snap.photos;
             let hist = loadHistory();
 
-            let activeText = {js_text};
-            let editTextVal = {js_edit_text};
             let activeColor = {js_txt_color};
             let activeBoxColor = {js_box_color};
+            let bgMode = {js_bg_mode};
             let fontStyle = {js_font_style};
-            let noBoxMode = {js_no_box};
+            let textFormat = {js_text_fmt};
+            let textCase = {js_text_case};
             const penColor = {js_pen_color};
             const drawTool = {js_draw_tool};
+            const spawnTick = {js_spawn_tick};
+            const styleSig = {json.dumps(style_sync_key)};
 
             const cmdSeq = {js_cmd_seq};
             const doClear = {js_clear_cmd};
             const doUndo = {js_undo_cmd};
             const doRedo = {js_redo_cmd};
-            const doUpdateSel = {js_update_cmd};
-            const doDelSel = {js_del_cmd};
 
-            function fontCssFamily(fStyle) {{
-                if (fStyle === "serif") return "Georgia, 'Times New Roman', serif";
-                if (fStyle === "mono") return "'Courier New', monospace";
-                return "Arial, Helvetica, sans-serif";
+            function applyCaseTransform(strVal, cMode) {{
+                const s = String(strVal ?? "");
+                if (cMode === "upper") return s.toUpperCase();
+                if (cMode === "lower") return s.toLowerCase();
+                if (cMode === "title") {{
+                    return s.replace(/\\b\\w+/g, w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
+                }}
+                return s;
             }}
 
-            let draftItem = {{
-                text: activeText,
-                x: 50.0,
-                y: Math.min(84.0, 56.0 + textItems.length * 8.0),
-                wPct: 36.0,
-                scale: 1.0,
-                angle: 0.0,
-                color: activeColor,
-                boxColor: activeBoxColor,
-                fontStyle: fontStyle,
-                noBox: noBoxMode
-            }};
+            function buildCanvasFontStr(fSize, fStyle, fFmt) {{
+                const fam = (fStyle === "serif")
+                    ? "Georgia, 'Times New Roman', serif"
+                    : ((fStyle === "mono") ? "'Courier New', monospace" : "Arial, Helvetica, sans-serif");
+                const isItalic = (fFmt === "italic" || fFmt === "bold_italic");
+                const isBold = (fFmt === "bold" || fFmt === "bold_italic" || fFmt === "underline");
+                return `${{isItalic ? "italic " : ""}}${{isBold ? "bold " : ""}}${{fSize}}px ${{fam}}`;
+            }}
 
             let selectedTextIdx = textItems.length > 0 ? textItems.length - 1 : -1;
             let selectedPhotoIdx = photoCards.length > 0 ? photoCards.length - 1 : -1;
+            let showAlignGuideNow = false;
+            let cursorVisible = true;
             let dragOp = null;
+            let dragMovedEnough = false;
             let currentStroke = null;
             let pointerStart = null;
-            let movedPx = 0;
             let pinchStartDist = 0;
             let pinchStartW = 0.75;
             let pinchStartH = 0.75;
@@ -1816,13 +1844,67 @@ else:
                 strokes = Array.isArray(obj.strokes) ? obj.strokes : [];
                 if (Array.isArray(obj.photos)) photoCards = obj.photos;
                 selectedTextIdx = textItems.length > 0 ? textItems.length - 1 : -1;
+                showAlignGuideNow = false;
                 writeCurrentState();
                 renderScene();
             }}
 
-            function wrapLinesToWidth(ctx2d, text, maxWidthPx) {{
-                const paragraphs = String(text || "").split("\\n");
+            function spawnNewTextSticker() {{
+                const yOff = Math.min(82.0, 35.0 + textItems.length * 10.0);
+                textItems.push({{
+                    text: "",
+                    x: 50.0,
+                    y: yOff,
+                    wPct: 36.0,
+                    scale: 1.0,
+                    angle: 0.0,
+                    color: activeColor || "#D32F2F",
+                    boxColor: activeBoxColor || "#FFE047",
+                    bgMode: bgMode || "solid",
+                    fontStyle: fontStyle || "sans",
+                    textFormat: textFormat || "bold",
+                    textCase: textCase || "upper"
+                }});
+                selectedTextIdx = textItems.length - 1;
+                showAlignGuideNow = false;
+                cursorVisible = true;
+                pushUndoSnapshot();
+                renderScene();
+                try {{ canvas.focus(); }} catch (e) {{}}
+            }}
+
+            let lastSpawn = -1;
+            try {{ lastSpawn = parseInt(sessionStorage.getItem(spawnKey) || "-1", 10); }} catch (e) {{}}
+            if (spawnTick > 0 && spawnTick !== lastSpawn) {{
+                try {{ sessionStorage.setItem(spawnKey, String(spawnTick)); }} catch (e) {{}}
+                spawnNewTextSticker();
+            }}
+
+            let lastStyleSig = "";
+            try {{ lastStyleSig = sessionStorage.getItem(styleKey) || ""; }} catch (e) {{}}
+            if (styleSig !== lastStyleSig) {{
+                try {{ sessionStorage.setItem(styleKey, styleSig); }} catch (e) {{}}
+                const targetIdx = (selectedTextIdx >= 0 && textItems[selectedTextIdx])
+                    ? selectedTextIdx
+                    : (textItems.length > 0 ? textItems.length - 1 : -1);
+                if (targetIdx >= 0 && textItems[targetIdx]) {{
+                    selectedTextIdx = targetIdx;
+                    const tgt = textItems[targetIdx];
+                    tgt.color = activeColor;
+                    tgt.boxColor = activeBoxColor;
+                    tgt.bgMode = bgMode;
+                    tgt.fontStyle = fontStyle;
+                    tgt.textFormat = textFormat;
+                    tgt.textCase = textCase;
+                    tgt.text = applyCaseTransform(tgt.text || "", textCase);
+                    pushUndoSnapshot();
+                }}
+            }}
+
+            function wrapLinesToWidth(ctx2d, text, maxWidthPx, fSize, fStyle, fFmt) {{
+                const paragraphs = String(text ?? "").split("\\n");
                 const lines = [];
+                ctx2d.font = buildCanvasFontStr(fSize, fStyle, fFmt);
                 for (const para of paragraphs) {{
                     const words = para.split(/\\s+/).filter(Boolean);
                     if (words.length === 0) {{
@@ -1849,26 +1931,27 @@ else:
                     }}
                     lines.push(curLine);
                 }}
-                return lines.length > 0 ? lines : [String(text || "")];
+                return lines.length > 0 ? lines : [""];
             }}
 
             function computeStickerLayout(it) {{
                 const baseFont = Math.max(18, Math.round(Math.min(canvas.width, canvas.height) * 0.045));
                 const fontSize = Math.max(12, Math.round(baseFont * (it.scale || 1.0)));
-                const fam = fontCssFamily(it.fontStyle || fontStyle);
+                const fStyle = it.fontStyle || fontStyle;
+                const fFmt = it.textFormat || textFormat;
                 ctx.save();
-                ctx.font = `bold ${{fontSize}}px ${{fam}}`;
+                ctx.font = buildCanvasFontStr(fontSize, fStyle, fFmt);
 
-                const minBoxW = Math.max(95, fontSize * 3.2);
+                const minBoxW = Math.max(110, fontSize * 3.6);
                 const maxBoxW = canvas.width * 0.86;
                 const desiredW = Math.max(minBoxW, Math.min(maxBoxW, ((it.wPct || 36.0) / 100.0) * canvas.width));
 
-                const rawLines = wrapLinesToWidth(ctx, it.text, Math.max(40, desiredW - fontSize * 1.4));
+                const rawLines = wrapLinesToWidth(ctx, it.text, Math.max(40, desiredW - fontSize * 1.4), fontSize, fStyle, fFmt);
                 let widestLine = 0;
                 for (const ln of rawLines) {{
                     widestLine = Math.max(widestLine, ctx.measureText(ln).width);
                 }}
-                const boxW = Math.max(minBoxW, Math.min(maxBoxW, Math.max(desiredW * 0.55, widestLine + fontSize * 1.4)));
+                const boxW = Math.max(minBoxW, Math.min(maxBoxW, Math.max(desiredW * 0.55, widestLine + fontSize * 1.6)));
                 const lineH = Math.round(fontSize * 1.25);
                 const padV = Math.max(8, Math.round(fontSize * 0.35));
                 const boxH = Math.max(Math.round(fontSize * 1.65), rawLines.length * lineH + padV * 2);
@@ -1892,7 +1975,7 @@ else:
                 const delY = cy + dxLocal * Math.sin(angleRad) + dyLocal * Math.cos(angleRad);
 
                 return {{
-                    cx, cy, boxW, boxH, fontSize, lineH, rawLines, angleRad, fam,
+                    cx, cy, boxW, boxH, fontSize, lineH, rawLines, angleRad, fStyle, fFmt,
                     leftHandle: {{ x: lx, y: ly }},
                     rightHandle: {{ x: rx, y: ry }},
                     delHandle: {{ x: delX, y: delY }}
@@ -1932,47 +2015,97 @@ else:
             }}
 
             function drawSticker(it, showHandles) {{
-                const clean = (it.text || "").trim();
-                if (!clean) return null;
                 const lay = computeStickerLayout(it);
+                const mBg = it.bgMode || bgMode || "solid";
+                const bCol = it.boxColor || "#FFE047";
+                const tCol = it.color || "#D32F2F";
+
+                if (showHandles && drawTool === "text" && showAlignGuideNow && Math.abs(it.angle || 0) === 0) {{
+                    ctx.save();
+                    ctx.strokeStyle = "#00e5ff";
+                    ctx.lineWidth = 2;
+                    ctx.setLineDash([7, 5]);
+                    ctx.beginPath();
+                    ctx.moveTo(0, lay.cy);
+                    ctx.lineTo(canvas.width, lay.cy);
+                    ctx.stroke();
+                    ctx.restore();
+                }}
 
                 ctx.save();
                 ctx.translate(lay.cx, lay.cy);
                 ctx.rotate(lay.angleRad);
 
-                const hideBg = Boolean(it.noBox);
-                if (!hideBg) {{
-                    ctx.fillStyle = it.boxColor || "#FFE047";
+                if (mBg === "solid") {{
+                    ctx.fillStyle = bCol;
                     ctx.beginPath();
-                    if (ctx.roundRect) {{
-                        ctx.roundRect(-lay.boxW / 2, -lay.boxH / 2, lay.boxW, lay.boxH, 8);
-                    }} else {{
-                        ctx.rect(-lay.boxW / 2, -lay.boxH / 2, lay.boxW, lay.boxH);
-                    }}
+                    if (ctx.roundRect) ctx.roundRect(-lay.boxW / 2, -lay.boxH / 2, lay.boxW, lay.boxH, 8);
+                    else ctx.rect(-lay.boxW / 2, -lay.boxH / 2, lay.boxW, lay.boxH);
                     ctx.fill();
+                }} else if (mBg === "semi") {{
+                    ctx.save();
+                    ctx.globalAlpha = 0.65;
+                    ctx.fillStyle = bCol;
+                    ctx.beginPath();
+                    if (ctx.roundRect) ctx.roundRect(-lay.boxW / 2, -lay.boxH / 2, lay.boxW, lay.boxH, 8);
+                    else ctx.rect(-lay.boxW / 2, -lay.boxH / 2, lay.boxW, lay.boxH);
+                    ctx.fill();
+                    ctx.restore();
+                }} else if (mBg === "outline") {{
+                    ctx.strokeStyle = bCol;
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    if (ctx.roundRect) ctx.roundRect(-lay.boxW / 2, -lay.boxH / 2, lay.boxW, lay.boxH, 8);
+                    else ctx.rect(-lay.boxW / 2, -lay.boxH / 2, lay.boxW, lay.boxH);
+                    ctx.stroke();
                 }}
 
                 if (showHandles) {{
                     ctx.strokeStyle = "#00a884";
                     ctx.lineWidth = 2.5;
                     ctx.beginPath();
-                    if (ctx.roundRect) {{
-                        ctx.roundRect(-lay.boxW / 2, -lay.boxH / 2, lay.boxW, lay.boxH, 8);
-                    }} else {{
-                        ctx.rect(-lay.boxW / 2, -lay.boxH / 2, lay.boxW, lay.boxH);
-                    }}
+                    if (ctx.roundRect) ctx.roundRect(-lay.boxW / 2, -lay.boxH / 2, lay.boxW, lay.boxH, 8);
+                    else ctx.rect(-lay.boxW / 2, -lay.boxH / 2, lay.boxW, lay.boxH);
                     ctx.stroke();
                 }}
 
-                ctx.font = `bold ${{lay.fontSize}}px ${{lay.fam}}`;
+                ctx.font = buildCanvasFontStr(lay.fontSize, lay.fStyle, lay.fFmt);
                 ctx.textAlign = "center";
                 ctx.textBaseline = "middle";
-                ctx.fillStyle = it.color || "#111111";
+                ctx.fillStyle = tCol;
 
                 const totalTextH = lay.rawLines.length * lay.lineH;
                 const startY = -totalTextH / 2 + lay.lineH / 2;
                 for (let i = 0; i < lay.rawLines.length; i++) {{
-                    ctx.fillText(lay.rawLines[i], 0, startY + i * lay.lineH);
+                    const lnText = lay.rawLines[i];
+                    const isLastLine = (i === lay.rawLines.length - 1);
+                    const curY = startY + i * lay.lineH;
+                    ctx.fillText(lnText, 0, curY);
+
+                    if (lay.fFmt === "underline" && lnText.length > 0) {{
+                        const lnW = ctx.measureText(lnText).width;
+                        ctx.save();
+                        ctx.strokeStyle = tCol;
+                        ctx.lineWidth = Math.max(2, Math.round(lay.fontSize * 0.08));
+                        ctx.beginPath();
+                        ctx.moveTo(-lnW / 2, curY + lay.fontSize * 0.45);
+                        ctx.lineTo(lnW / 2, curY + lay.fontSize * 0.45);
+                        ctx.stroke();
+                        ctx.restore();
+                    }}
+
+                    if (showHandles && drawTool === "text" && isLastLine && cursorVisible) {{
+                        const lnW = ctx.measureText(lnText).width;
+                        const curX = Math.min(lay.boxW / 2 - 18, lnW / 2 + 4);
+                        ctx.save();
+                        ctx.strokeStyle = tCol;
+                        ctx.lineWidth = Math.max(2, Math.round(lay.fontSize * 0.08));
+                        ctx.beginPath();
+                        ctx.moveTo(curX, curY - lay.fontSize * 0.52);
+                        ctx.lineTo(curX, curY + lay.fontSize * 0.52);
+                        ctx.stroke();
+                        ctx.restore();
+                    }}
                 }}
 
                 if (showHandles) {{
@@ -1980,11 +2113,8 @@ else:
                     const pillH = Math.max(18, Math.round(lay.boxH * 0.54));
                     ctx.fillStyle = "#18c4d8";
                     ctx.beginPath();
-                    if (ctx.roundRect) {{
-                        ctx.roundRect(-lay.boxW / 2 + 4, -pillH / 2, pillW, pillH, pillW / 2);
-                    }} else {{
-                        ctx.rect(-lay.boxW / 2 + 4, -pillH / 2, pillW, pillH);
-                    }}
+                    if (ctx.roundRect) ctx.roundRect(-lay.boxW / 2 + 4, -pillH / 2, pillW, pillH, pillW / 2);
+                    else ctx.rect(-lay.boxW / 2 + 4, -pillH / 2, pillW, pillH);
                     ctx.fill();
 
                     const dRad = Math.max(11, Math.round(Math.min(canvas.width, canvas.height) * 0.021));
@@ -2061,18 +2191,16 @@ else:
                         ctx.fillRect(-lay.w / 2 - 6, -lay.h / 2 - 6, lay.w + 12, lay.h + 12);
                         ctx.drawImage(imObj, -lay.w / 2, -lay.h / 2, lay.w, lay.h);
 
-                        if (drawTool === "text" && i === selectedPhotoIdx && !(activeText || "").trim()) {{
+                        if (drawTool === "text" && i === selectedPhotoIdx && selectedTextIdx < 0) {{
                             ctx.strokeStyle = "#00a884";
                             ctx.lineWidth = 3;
                             ctx.strokeRect(-lay.w / 2 - 6, -lay.h / 2 - 6, lay.w + 12, lay.h + 12);
 
-                            // 4 Edge Stretch Handles (Top, Bottom, Left, Right)
                             drawEdgePill(0, -lay.h / 2 - 6, true);
                             drawEdgePill(0, lay.h / 2 + 6, true);
                             drawEdgePill(-lay.w / 2 - 6, 0, false);
                             drawEdgePill(lay.w / 2 + 6, 0, false);
 
-                            // Right corner ⤢ handle (rotate + scale)
                             const hRad = 14;
                             const hx = lay.w / 2 - 8;
                             const hy = -lay.h / 2 + 8;
@@ -2087,7 +2215,6 @@ else:
                             ctx.lineTo(hx + 5, hy - 5);
                             ctx.stroke();
 
-                            // Top-left delete (✕) handle
                             const dx = -lay.w / 2 + 8;
                             const dy = -lay.h / 2 + 8;
                             ctx.fillStyle = "rgba(211, 47, 47, 0.92)";
@@ -2127,16 +2254,7 @@ else:
                 }}
 
                 for (let i = 0; i < textItems.length; i++) {{
-                    drawSticker(textItems[i], drawTool === "text" && i === selectedTextIdx && !(activeText || "").trim());
-                }}
-
-                if (drawTool === "text" && (activeText || "").trim().length > 0) {{
-                    draftItem.text = activeText;
-                    draftItem.color = activeColor;
-                    draftItem.boxColor = activeBoxColor;
-                    draftItem.fontStyle = fontStyle;
-                    draftItem.noBox = noBoxMode;
-                    drawSticker(draftItem, true);
+                    drawSticker(textItems[i], drawTool === "text" && i === selectedTextIdx);
                 }}
             }}
 
@@ -2159,6 +2277,13 @@ else:
                 singleImg.src = "data:image/jpeg;base64," + singleB64;
             }}
 
+            setInterval(() => {{
+                if (drawTool === "text" && selectedTextIdx >= 0 && textItems[selectedTextIdx]) {{
+                    cursorVisible = !cursorVisible;
+                    renderScene();
+                }}
+            }}, 550);
+
             let lastSeq = -1;
             try {{ lastSeq = parseInt(sessionStorage.getItem(seqKey) || "-1", 10); }} catch (e) {{}}
             if (cmdSeq !== lastSeq) {{
@@ -2167,6 +2292,7 @@ else:
                     textItems = [];
                     strokes = [];
                     selectedTextIdx = -1;
+                    showAlignGuideNow = false;
                     pushUndoSnapshot();
                 }} else if (doUndo && hist.idx > 0) {{
                     hist.idx -= 1;
@@ -2174,28 +2300,53 @@ else:
                 }} else if (doRedo && hist.idx < hist.stack.length - 1) {{
                     hist.idx += 1;
                     applySnapString(hist.stack[hist.idx]);
-                }} else if (doDelSel && selectedTextIdx >= 0 && textItems[selectedTextIdx]) {{
-                    textItems.splice(selectedTextIdx, 1);
-                    selectedTextIdx = textItems.length > 0 ? textItems.length - 1 : -1;
-                    pushUndoSnapshot();
-                }} else if (doUpdateSel && selectedTextIdx >= 0 && textItems[selectedTextIdx]) {{
-                    textItems[selectedTextIdx].text = editTextVal.trim();
-                    textItems[selectedTextIdx].color = activeColor;
-                    textItems[selectedTextIdx].boxColor = activeBoxColor;
-                    textItems[selectedTextIdx].fontStyle = fontStyle;
-                    textItems[selectedTextIdx].noBox = noBoxMode;
-                    pushUndoSnapshot();
                 }}
             }}
 
-            const txtBoxEl = doc.getElementById("wa_direct_live_text");
-            if (txtBoxEl && !txtBoxEl.__waPcBindV4) {{
-                txtBoxEl.__waPcBindV4 = true;
-                txtBoxEl.addEventListener("input", function() {{
-                    activeText = txtBoxEl.value || "";
+            canvas.addEventListener("keydown", function(e) {{
+                if (drawTool !== "text") return;
+                if (selectedTextIdx < 0 || !textItems[selectedTextIdx]) return;
+                const tgt = textItems[selectedTextIdx];
+
+                if (e.key === "Backspace" || e.key === "Delete") {{
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const curStr = String(tgt.text || "");
+                    if (curStr.length > 0) {{
+                        tgt.text = curStr.slice(0, -1);
+                        cursorVisible = true;
+                        pushUndoSnapshot();
+                        renderScene();
+                    }}
+                    return;
+                }}
+
+                if (e.key === "Enter") {{
+                    e.preventDefault();
+                    e.stopPropagation();
+                    tgt.text = String(tgt.text || "") + "\\n";
+                    cursorVisible = true;
+                    pushUndoSnapshot();
                     renderScene();
-                }});
-            }}
+                    return;
+                }}
+
+                if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {{
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const nextRaw = String(tgt.text || "") + e.key;
+                    tgt.text = applyCaseTransform(nextRaw, tgt.textCase || textCase);
+                    tgt.color = activeColor;
+                    tgt.boxColor = activeBoxColor;
+                    tgt.bgMode = bgMode;
+                    tgt.fontStyle = fontStyle;
+                    tgt.textFormat = textFormat;
+                    tgt.textCase = textCase;
+                    cursorVisible = true;
+                    pushUndoSnapshot();
+                    renderScene();
+                }}
+            }});
 
             function toCanvasPt(clientX, clientY) {{
                 const rect = canvas.getBoundingClientRect();
@@ -2256,7 +2407,7 @@ else:
                     const cosA = Math.cos(-lay.angleRad);
                     const sinA = Math.sin(-lay.angleRad);
                     const locX = dx * cosA - dy * sinA;
-                    const newW = Math.max(95, Math.min(canvas.width * 0.86, Math.abs(locX) * 2));
+                    const newW = Math.max(110, Math.min(canvas.width * 0.86, Math.abs(locX) * 2));
                     it.wPct = (newW / canvas.width) * 100.0;
                 }} else if (part === "rot_scale") {{
                     const lay = computeStickerLayout(it);
@@ -2268,42 +2419,14 @@ else:
                     let deg = (Math.atan2(dy, dx) * 180.0) / Math.PI + 45.0;
                     while (deg > 180) deg -= 360;
                     while (deg < -180) deg += 360;
-                    it.angle = Math.round(deg);
+                    if (Math.abs(deg) <= 3.5) {{
+                        it.angle = 0;
+                        showAlignGuideNow = true;
+                    }} else {{
+                        it.angle = Math.round(deg);
+                        showAlignGuideNow = false;
+                    }}
                 }}
-            }}
-
-            function pinDraftSticker(pt) {{
-                const curBoxText = txtBoxEl ? (txtBoxEl.value || "") : activeText;
-                const clean = (curBoxText || "").trim();
-                if (!clean) return;
-                textItems.push({{
-                    text: clean,
-                    x: Math.max(8, Math.min(92, pt.nx * 100.0)),
-                    y: Math.max(8, Math.min(92, pt.ny * 100.0)),
-                    wPct: draftItem.wPct || 36.0,
-                    scale: draftItem.scale || 1.0,
-                    angle: draftItem.angle || 0.0,
-                    color: activeColor || "#111111",
-                    boxColor: activeBoxColor || "#FFE047",
-                    fontStyle: fontStyle,
-                    noBox: noBoxMode
-                }});
-                selectedTextIdx = textItems.length - 1;
-                draftItem = {{
-                    text: "",
-                    x: 50.0,
-                    y: Math.min(84.0, 56.0 + textItems.length * 8.0),
-                    wPct: 36.0,
-                    scale: 1.0,
-                    angle: 0.0,
-                    color: activeColor,
-                    boxColor: activeBoxColor,
-                    fontStyle: fontStyle,
-                    noBox: noBoxMode
-                }};
-                activeText = "";
-                pushUndoSnapshot();
-                renderScene();
             }}
 
             function hitTestPhotoCard(pc, pt) {{
@@ -2363,17 +2486,21 @@ else:
                     let deg = (Math.atan2(dy, dx) * 180.0) / Math.PI + 45.0;
                     while (deg > 180) deg -= 360;
                     while (deg < -180) deg += 360;
-                    pc.angle = Math.round(deg);
+                    pc.angle = Math.abs(deg) <= 3.5 ? 0 : Math.round(deg);
                 }}
             }}
 
             function handlePointerDown(clientX, clientY) {{
+                try {{ canvas.focus(); }} catch (e) {{}}
+                cursorVisible = true;
                 pointerStart = {{ x: clientX, y: clientY }};
-                movedPx = 0;
+                dragMovedEnough = false;
                 const pt = toCanvasPt(clientX, clientY);
 
                 if (drawTool === "pen") {{
                     dragOp = "pen";
+                    dragMovedEnough = true;
+                    showAlignGuideNow = false;
                     currentStroke = {{ color: penColor, pts: [{{ x: pt.nx, y: pt.ny }}] }};
                     strokes.push(currentStroke);
                     renderScene();
@@ -2381,26 +2508,9 @@ else:
                 }}
                 if (drawTool === "eraser") {{
                     dragOp = "eraser";
+                    dragMovedEnough = true;
+                    showAlignGuideNow = false;
                     eraseAtNorm(pt.nx, pt.ny);
-                    renderScene();
-                    return;
-                }}
-
-                const curBoxText = txtBoxEl ? (txtBoxEl.value || "") : activeText;
-                if ((curBoxText || "").trim().length > 0) {{
-                    draftItem.text = curBoxText;
-                    draftItem.color = activeColor;
-                    draftItem.boxColor = activeBoxColor;
-                    draftItem.fontStyle = fontStyle;
-                    draftItem.noBox = noBoxMode;
-                    const hitPart = hitTestSticker(draftItem, pt);
-                    dragOp = (hitPart && hitPart !== "del") ? (hitPart + "_draft") : "move_draft";
-                    if (dragOp === "move_draft") {{
-                        draftItem.x = Math.max(8, Math.min(92, pt.nx * 100.0));
-                        draftItem.y = Math.max(8, Math.min(92, pt.ny * 100.0));
-                    }} else {{
-                        applyStickerGesture(draftItem, hitPart, pt);
-                    }}
                     renderScene();
                     return;
                 }}
@@ -2409,6 +2519,7 @@ else:
                     const part = hitTestSticker(textItems[i], pt);
                     if (part) {{
                         selectedTextIdx = i;
+                        showAlignGuideNow = false;
                         if (part === "del") {{
                             textItems.splice(i, 1);
                             selectedTextIdx = textItems.length > 0 ? textItems.length - 1 : -1;
@@ -2417,11 +2528,13 @@ else:
                             return;
                         }}
                         dragOp = part + "_txt:" + i;
-                        applyStickerGesture(textItems[i], part, pt);
                         renderScene();
                         return;
                     }}
                 }}
+
+                selectedTextIdx = -1;
+                showAlignGuideNow = false;
 
                 if (isFreeStyle) {{
                     for (let i = photoCards.length - 1; i >= 0; i--) {{
@@ -2438,29 +2551,28 @@ else:
                                 return;
                             }}
                             dragOp = pPart + "_pc:" + selectedPhotoIdx;
-                            applyPhotoGesture(photoCards[selectedPhotoIdx], pPart, pt, fsImgs[photoCards[selectedPhotoIdx].id]);
                             renderScene();
                             return;
                         }}
                     }}
                 }}
+
+                renderScene();
             }}
 
             function handlePointerMove(clientX, clientY) {{
                 if (!dragOp) return;
-                if (pointerStart) {{
-                    movedPx = Math.max(movedPx, Math.hypot(clientX - pointerStart.x, clientY - pointerStart.y));
+                if (pointerStart && Math.hypot(clientX - pointerStart.x, clientY - pointerStart.y) > 4) {{
+                    dragMovedEnough = true;
                 }}
+                if (!dragMovedEnough) return;
+
                 const pt = toCanvasPt(clientX, clientY);
                 if (dragOp === "pen" && currentStroke) {{
                     currentStroke.pts.push({{ x: pt.nx, y: pt.ny }});
                     renderScene();
                 }} else if (dragOp === "eraser") {{
                     eraseAtNorm(pt.nx, pt.ny);
-                    renderScene();
-                }} else if (dragOp.endsWith("_draft")) {{
-                    const part = dragOp.replace("_draft", "");
-                    applyStickerGesture(draftItem, part, pt);
                     renderScene();
                 }} else if (dragOp.includes("_txt:")) {{
                     const [part, idxS] = dragOp.split("_txt:");
@@ -2479,23 +2591,17 @@ else:
                 }}
             }}
 
-            function handlePointerUp(clientX, clientY) {{
+            function handlePointerUp() {{
                 if (!dragOp) return;
-                const pt = toCanvasPt(clientX, clientY);
-                if (dragOp === "pen" || dragOp === "eraser") {{
-                    pushUndoSnapshot();
-                }} else if (dragOp.endsWith("_draft")) {{
-                    if (movedPx < 6) {{
-                        pinDraftSticker(pt);
-                    }} else {{
-                        renderScene();
-                    }}
-                }} else if (dragOp.includes("_txt:") || dragOp.includes("_pc:")) {{
+                if (dragMovedEnough && (dragOp === "pen" || dragOp === "eraser" || dragOp.includes("_txt:") || dragOp.includes("_pc:"))) {{
                     pushUndoSnapshot();
                 }}
                 dragOp = null;
+                dragMovedEnough = false;
+                showAlignGuideNow = false;
                 currentStroke = null;
                 pointerStart = null;
+                renderScene();
             }}
 
             canvas.addEventListener("mousedown", function(e) {{
@@ -2504,18 +2610,15 @@ else:
             canvas.addEventListener("mousemove", function(e) {{
                 handlePointerMove(e.clientX, e.clientY);
             }});
-            window.addEventListener("mouseup", function(e) {{
-                handlePointerUp(e.clientX, e.clientY);
+            window.addEventListener("mouseup", function() {{
+                handlePointerUp();
             }});
 
             canvas.addEventListener("wheel", function(e) {{
                 e.preventDefault();
                 if (drawTool !== "text") return;
                 const delta = e.deltaY < 0 ? 0.12 : -0.12;
-                const curBoxText = txtBoxEl ? (txtBoxEl.value || "") : activeText;
-                if ((curBoxText || "").trim().length > 0) {{
-                    draftItem.scale = Math.max(0.5, Math.min(3.2, +((draftItem.scale || 1.0) + delta).toFixed(2)));
-                }} else if (selectedTextIdx >= 0 && textItems[selectedTextIdx]) {{
+                if (selectedTextIdx >= 0 && textItems[selectedTextIdx]) {{
                     textItems[selectedTextIdx].scale = Math.max(0.5, Math.min(3.2, +((textItems[selectedTextIdx].scale || 1.0) + delta).toFixed(2)));
                     pushUndoSnapshot();
                 }} else if (isFreeStyle && selectedPhotoIdx >= 0 && photoCards[selectedPhotoIdx]) {{
@@ -2534,17 +2637,13 @@ else:
                     handlePointerDown(t0.clientX, t0.clientY);
                 }} else if (drawTool === "text" && e.touches.length >= 2) {{
                     dragOp = null;
+                    dragMovedEnough = false;
                     const t0 = e.touches[0];
                     const t1 = e.touches[1];
                     const dx = t1.clientX - t0.clientX;
                     const dy = t1.clientY - t0.clientY;
                     pinchStartDist = Math.hypot(dx, dy) || 1;
-                    const curBoxText = txtBoxEl ? (txtBoxEl.value || "") : activeText;
-                    if ((curBoxText || "").trim().length > 0) {{
-                        pinchStartScale = draftItem.scale || 1.0;
-                        pinchStartRad = Math.atan2(dy, dx);
-                        pinchStartAngle = draftItem.angle || 0.0;
-                    }} else if (selectedTextIdx >= 0 && textItems[selectedTextIdx]) {{
+                    if (selectedTextIdx >= 0 && textItems[selectedTextIdx]) {{
                         pinchStartScale = textItems[selectedTextIdx].scale || 1.0;
                         pinchStartRad = Math.atan2(dy, dx);
                         pinchStartAngle = textItems[selectedTextIdx].angle || 0.0;
@@ -2571,19 +2670,13 @@ else:
                     const dist = Math.hypot(dx, dy) || 1;
                     const rad = Math.atan2(dy, dx);
                     let dDeg = ((rad - pinchStartRad) * 180.0) / Math.PI;
-                    const curBoxText = txtBoxEl ? (txtBoxEl.value || "") : activeText;
-                    if ((curBoxText || "").trim().length > 0) {{
-                        draftItem.scale = Math.max(0.4, Math.min(3.2, +(pinchStartScale * (dist / pinchStartDist)).toFixed(2)));
-                        let nextAng = pinchStartAngle + dDeg;
-                        while (nextAng > 180) nextAng -= 360;
-                        while (nextAng < -180) nextAng += 360;
-                        draftItem.angle = Math.round(nextAng);
-                    }} else if (selectedTextIdx >= 0 && textItems[selectedTextIdx]) {{
+                    if (selectedTextIdx >= 0 && textItems[selectedTextIdx]) {{
                         textItems[selectedTextIdx].scale = Math.max(0.4, Math.min(3.2, +(pinchStartScale * (dist / pinchStartDist)).toFixed(2)));
                         let nextAng = pinchStartAngle + dDeg;
                         while (nextAng > 180) nextAng -= 360;
                         while (nextAng < -180) nextAng += 360;
-                        textItems[selectedTextIdx].angle = Math.round(nextAng);
+                        textItems[selectedTextIdx].angle = Math.abs(nextAng) <= 3.5 ? 0 : Math.round(nextAng);
+                        showAlignGuideNow = (textItems[selectedTextIdx].angle === 0);
                     }} else if (isFreeStyle && selectedPhotoIdx >= 0 && photoCards[selectedPhotoIdx]) {{
                         const pc = photoCards[selectedPhotoIdx];
                         const ratio = dist / pinchStartDist;
@@ -2592,7 +2685,7 @@ else:
                         let nextAng = pinchStartAngle + dDeg;
                         while (nextAng > 180) nextAng -= 360;
                         while (nextAng < -180) nextAng += 360;
-                        pc.angle = Math.round(nextAng);
+                        pc.angle = Math.abs(nextAng) <= 3.5 ? 0 : Math.round(nextAng);
                     }}
                     renderScene();
                 }}
@@ -2600,17 +2693,14 @@ else:
 
             canvas.addEventListener("touchend", function(e) {{
                 if (e.touches.length === 0 && dragOp) {{
-                    const t0 = e.changedTouches && e.changedTouches[0];
-                    const cx = t0 ? t0.clientX : (pointerStart ? pointerStart.x : 0);
-                    const cy = t0 ? t0.clientY : (pointerStart ? pointerStart.y : 0);
-                    handlePointerUp(cx, cy);
+                    handlePointerUp();
                 }}
             }}, {{ passive: false }});
         }})();
         </script>
         """
-        components.html(complete_stage_html, height=560)
-    else:
+        components.html(complete_stage_html, height=600)
+    elif not st.session_state.wa_cam_active:
         st.info(f"Slot #{cur_slot} khaali hai. Upar '📷 Cam', '📁 Pic', ya '🧩 FreeStyle' dabayein.")
 
     # Multiple Photos Strip (#1 to #10)
