@@ -21,7 +21,7 @@ except Exception:
 # --- PAGE CONFIG ---
 st.set_page_config(page_title="Ganpati Textiles - Custom Order Entry", layout="wide")
 
-# --- CUSTOM STYLING + FULL-WIDTH MOBILE CAMERA ---
+# --- CUSTOM STYLING + TRUE FULL-SCREEN MOBILE CAMERA OVERLAY ---
 st.markdown("""
     <style>
     .stApp { background-color: #d9e8f5; }
@@ -84,36 +84,47 @@ st.markdown("""
             padding-bottom: 1rem !important;
             max-width: 100vw !important;
         }
-        .wa-cam-shell {
-            width: 100% !important;
-            min-height: 92dvh !important;
-            padding: 8px !important;
-            border-radius: 0px !important;
-            background-color: #0b141a !important;
-            border: none !important;
-        }
         div[data-testid="stCameraInput"] {
-            width: 100% !important;
-            margin: 0 auto !important;
+            position: fixed !important;
+            inset: 0 !important;
+            width: 100vw !important;
+            height: 100dvh !important;
+            max-width: 100vw !important;
+            max-height: 100dvh !important;
+            z-index: 999990 !important;
+            background-color: #000000 !important;
+            padding: 10px 8px 18px 8px !important;
+            margin: 0 !important;
+            display: flex !important;
+            flex-direction: column !important;
+            justify-content: space-between !important;
+            overflow-y: auto !important;
         }
-        div[data-testid="stCameraInput"] > div {
+        div[data-testid="stCameraInput"] > div,
+        div[data-testid="stCameraInput"] > div > div {
             width: 100% !important;
             max-width: 100% !important;
+            flex: 1 1 auto !important;
+            display: flex !important;
+            flex-direction: column !important;
+            justify-content: center !important;
         }
         div[data-testid="stCameraInput"] video,
         div[data-testid="stCameraInput"] img {
             width: 100% !important;
             max-width: 100% !important;
-            height: 74dvh !important;
-            min-height: 74dvh !important;
-            max-height: 74dvh !important;
+            height: 76dvh !important;
+            min-height: 76dvh !important;
+            max-height: 76dvh !important;
             object-fit: cover !important;
-            border-radius: 8px !important;
+            border-radius: 10px !important;
         }
         div[data-testid="stCameraInput"] button {
             width: 100% !important;
-            min-height: 44px !important;
-            font-weight: 700 !important;
+            min-height: 48px !important;
+            font-size: 15px !important;
+            font-weight: 800 !important;
+            margin-top: 8px !important;
         }
         div[data-testid="stIFrame"] > iframe {
             width: 100% !important;
@@ -1471,7 +1482,7 @@ with vid_right:
 
 st.markdown("---")
 
-# --- FULL-SCREEN MOBILE CAMERA + PICCOLLAGE STUDIO ---
+# --- TRUE FULL-SCREEN MOBILE CAMERA + PICCOLLAGE STUDIO ---
 added_count = sum(1 for v in st.session_state.pic_bytes_store.values() if v is not None)
 cur_slot = st.session_state.active_photo_slot
 if cur_slot not in range(1, MAX_PICS + 1):
@@ -1688,11 +1699,11 @@ else:
             const singleB64 = {js_single_b64};
             const fsB64List = {js_fs_list};
 
-            const stateKey = "ganpati_wa_pc_v13_{order_no}_{sub_no}_{stage_key_id}";
-            const histKey = "ganpati_wa_pc_hist_v13_{order_no}_{sub_no}_{stage_key_id}";
-            const seqKey = "ganpati_wa_pc_seq_v13_{order_no}_{sub_no}_{stage_key_id}";
-            const spawnKey = "ganpati_wa_pc_spawn_v13_{order_no}_{sub_no}_{stage_key_id}";
-            const styleKey = "ganpati_wa_pc_style_v13_{order_no}_{sub_no}_{stage_key_id}";
+            const stateKey = "ganpati_wa_pc_v14_{order_no}_{sub_no}_{stage_key_id}";
+            const histKey = "ganpati_wa_pc_hist_v14_{order_no}_{sub_no}_{stage_key_id}";
+            const seqKey = "ganpati_wa_pc_seq_v14_{order_no}_{sub_no}_{stage_key_id}";
+            const spawnKey = "ganpati_wa_pc_spawn_v14_{order_no}_{sub_no}_{stage_key_id}";
+            const styleKey = "ganpati_wa_pc_style_v14_{order_no}_{sub_no}_{stage_key_id}";
 
             function defaultPhotos() {{
                 const presets = [
