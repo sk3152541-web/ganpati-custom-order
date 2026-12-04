@@ -536,27 +536,6 @@ if "last_saved_imgs" not in st.session_state:
 if "last_pdf_bytes" not in st.session_state:
     st.session_state.last_pdf_bytes = None
 
-# Handle instant photo transfer from full-screen camera to slot & editor without download prompt
-qp = st.query_params
-if qp.get("cam_slot") and qp.get("cam_b64"):
-    try:
-        q_slot = int(qp.get("cam_slot"))
-        if q_slot not in range(1, MAX_PICS + 1):
-            q_slot = 1
-        raw_b64 = str(qp.get("cam_b64") or "")
-        if raw_b64:
-            decoded_bytes = base64.b64decode(raw_b64)
-            st.session_state.pic_bytes_store[q_slot] = decoded_bytes
-            st.session_state.active_photo_slot = q_slot
-            if st.session_state.freestyle_active:
-                st.session_state.freestyle_photos.append(decoded_bytes)
-            st.session_state.wa_cam_active = False
-            st.session_state.wa_draw_tool = "text"
-            st.query_params.clear()
-            st.rerun()
-    except Exception:
-        st.query_params.clear()
-
 form_defaults = {
     "f_order_no": None,
     "f_sub_no": "1",
@@ -1447,7 +1426,7 @@ with vid_right:
 
 st.markdown("---")
 
-# --- WHATSAPP FULL-SCREEN CAMERA (INSTANT CAPTURE -> EDITOR, NO DOWNLOAD PROMPT) ---
+# --- WHATSAPP FULL-SCREEN CAMERA (NO PAGE RELOAD, NO SALESMAN RESET) ---
 added_count = sum(1 for v in st.session_state.pic_bytes_store.values() if v is not None)
 cur_slot = st.session_state.active_photo_slot
 if cur_slot not in range(1, MAX_PICS + 1):
@@ -1505,13 +1484,13 @@ else:
     redo_clicked = tb8.button("↪️", key="wa_bar_redo", help="Redo", use_container_width=True)
     st.markdown('</div>', unsafe_allow_html=True)
 
-    # Full-Screen WhatsApp Camera: Capture -> Directly Opens Editor (No Download Prompt)
+    # Full-screen WhatsApp camera overlay without page reload
     if st.session_state.wa_cam_active:
         wa_full_cam_html = f"""
         <div id="waFullCamOverlay" style="position:fixed;inset:0;width:100vw;height:100dvh;z-index:999995;background:#000000;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;font-family:sans-serif;">
             <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:rgba(0,0,0,0.65);z-index:5;">
                 <button type="button" id="waCamCloseBtn" style="width:38px;height:38px;border-radius:50%;border:none;background:rgba(255,255,255,0.22);color:#fff;font-size:18px;font-weight:bold;cursor:pointer;">✕</button>
-                <span style="color:#fff;font-size:13px;font-weight:700;">Slot #{cur_slot}</span>
+                <span id="waCamTopLabel" style="color:#fff;font-size:13px;font-weight:700;">Slot #{cur_slot}</span>
                 <div style="width:38px;"></div>
             </div>
 
@@ -1588,7 +1567,13 @@ else:
                 startCamStream();
             }});
 
-            function sendCapturedDirectlyToEditor() {{
+            function clickStreamlitToolbarBtn(labelText) {{
+                const btns = Array.from(doc.querySelectorAll("button"));
+                const target = btns.find(b => (b.innerText || "").includes(labelText));
+                if (target) target.click();
+            }}
+
+            shutterBtn.addEventListener("click", () => {{
                 if (!video.videoWidth || !video.videoHeight) return;
                 const vw = video.videoWidth;
                 const vh = video.videoHeight;
@@ -1602,23 +1587,16 @@ else:
                 const sx = Math.max(0, (vw - cropW) / 2);
                 const sy = Math.max(0, (vh - cropH) / 2);
                 sctx.drawImage(video, sx, sy, cropW, cropH, 0, 0, outW, outH);
-                const dataUrl = snapCanvas.toDataURL("image/jpeg", 0.78);
-                const b64Part = dataUrl.split(",")[1] || "";
+                const dataUrl = snapCanvas.toDataURL("image/jpeg", 0.82);
+
+                try {{
+                    parentWin.__ganpatiLastCamDataUrl = dataUrl;
+                    parentWin.__ganpatiLastCamSlot = {cur_slot};
+                }} catch (e) {{}}
+
                 if (curStream) curStream.getTracks().forEach(t => t.stop());
-
-                const nextUrl = new URL(parentWin.location.href);
-                nextUrl.searchParams.set("cam_slot", "{cur_slot}");
-                nextUrl.searchParams.set("cam_b64", b64Part);
-                parentWin.location.assign(nextUrl.toString());
-            }}
-
-            shutterBtn.addEventListener("click", sendCapturedDirectlyToEditor);
-
-            function clickStreamlitToolbarBtn(labelText) {{
-                const btns = Array.from(doc.querySelectorAll("button"));
-                const target = btns.find(b => (b.innerText || "").includes(labelText));
-                if (target) target.click();
-            }}
+                clickStreamlitToolbarBtn("Cam");
+            }});
 
             closeBtn.addEventListener("click", () => {{
                 if (curStream) curStream.getTracks().forEach(t => t.stop());
@@ -1635,6 +1613,36 @@ else:
         </script>
         """
         components.html(wa_full_cam_html, height=660)
+
+    # Sync captured photo from parentWin into stage without page reload
+    sync_cam_html = f"""
+    <script>
+    (function() {{
+        const parentWin = window.parent;
+        const dUrl = parentWin.__ganpatiLastCamDataUrl;
+        const cSlot = parentWin.__ganpatiLastCamSlot || {cur_slot};
+        if (!dUrl) return;
+        parentWin.__ganpatiLastCamDataUrl = null;
+
+        const b64Part = dUrl.split(",")[1] || "";
+        if (!b64Part) return;
+
+        const targetCanvas = parentWin.document.querySelector("canvas[id^='waCompleteCanvas_']");
+        if (targetCanvas) {{
+            const tCtx = targetCanvas.getContext("2d");
+            const im = new Image();
+            im.onload = function() {{
+                targetCanvas.width = im.naturalWidth;
+                targetCanvas.height = im.naturalHeight;
+                tCtx.clearRect(0, 0, targetCanvas.width, targetCanvas.height);
+                tCtx.drawImage(im, 0, 0, targetCanvas.width, targetCanvas.height);
+            }};
+            im.src = "data:image/jpeg;base64," + b64Part;
+        }}
+    }})();
+    </script>
+    """
+    components.html(sync_cam_html, height=0)
 
     if st.session_state.wa_gallery_active:
         gal_files = st.file_uploader(
@@ -1785,11 +1793,11 @@ else:
             const singleB64 = {js_single_b64};
             const fsB64List = {js_fs_list};
 
-            const stateKey = "ganpati_wa_pc_v16_{order_no}_{sub_no}_{stage_key_id}";
-            const histKey = "ganpati_wa_pc_hist_v16_{order_no}_{sub_no}_{stage_key_id}";
-            const seqKey = "ganpati_wa_pc_seq_v16_{order_no}_{sub_no}_{stage_key_id}";
-            const spawnKey = "ganpati_wa_pc_spawn_v16_{order_no}_{sub_no}_{stage_key_id}";
-            const styleKey = "ganpati_wa_pc_style_v16_{order_no}_{sub_no}_{stage_key_id}";
+            const stateKey = "ganpati_wa_pc_v17_{order_no}_{sub_no}_{stage_key_id}";
+            const histKey = "ganpati_wa_pc_hist_v17_{order_no}_{sub_no}_{stage_key_id}";
+            const seqKey = "ganpati_wa_pc_seq_v17_{order_no}_{sub_no}_{stage_key_id}";
+            const spawnKey = "ganpati_wa_pc_spawn_v17_{order_no}_{sub_no}_{stage_key_id}";
+            const styleKey = "ganpati_wa_pc_style_v17_{order_no}_{sub_no}_{stage_key_id}";
 
             function defaultPhotos() {{
                 const presets = [
