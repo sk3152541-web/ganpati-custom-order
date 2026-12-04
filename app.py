@@ -21,7 +21,7 @@ except Exception:
 # --- PAGE CONFIG ---
 st.set_page_config(page_title="Ganpati Textiles - Custom Order Entry", layout="wide")
 
-# --- CUSTOM STYLING + TRUE FULL-SCREEN MOBILE CAMERA OVERLAY ---
+# --- CUSTOM STYLING + WHATSAPP FULL-SCREEN CAMERA ---
 st.markdown("""
     <style>
     .stApp { background-color: #d9e8f5; }
@@ -78,70 +78,14 @@ st.markdown("""
     }
     @media (max-width: 768px) {
         .block-container {
-            padding-left: 0.25rem !important;
-            padding-right: 0.25rem !important;
-            padding-top: 0.35rem !important;
-            padding-bottom: 1rem !important;
+            padding-left: 0.2rem !important;
+            padding-right: 0.2rem !important;
+            padding-top: 0.2rem !important;
+            padding-bottom: 0.5rem !important;
             max-width: 100vw !important;
-        }
-        div[data-testid="stCameraInput"] {
-            position: fixed !important;
-            inset: 0 !important;
-            width: 100vw !important;
-            height: 100dvh !important;
-            max-width: 100vw !important;
-            max-height: 100dvh !important;
-            z-index: 999990 !important;
-            background-color: #000000 !important;
-            padding: 10px 8px 18px 8px !important;
-            margin: 0 !important;
-            display: flex !important;
-            flex-direction: column !important;
-            justify-content: space-between !important;
-            overflow-y: auto !important;
-        }
-        div[data-testid="stCameraInput"] > div,
-        div[data-testid="stCameraInput"] > div > div {
-            width: 100% !important;
-            max-width: 100% !important;
-            flex: 1 1 auto !important;
-            display: flex !important;
-            flex-direction: column !important;
-            justify-content: center !important;
-        }
-        div[data-testid="stCameraInput"] video,
-        div[data-testid="stCameraInput"] img {
-            width: 100% !important;
-            max-width: 100% !important;
-            height: 76dvh !important;
-            min-height: 76dvh !important;
-            max-height: 76dvh !important;
-            object-fit: cover !important;
-            border-radius: 10px !important;
-        }
-        div[data-testid="stCameraInput"] button {
-            width: 100% !important;
-            min-height: 48px !important;
-            font-size: 15px !important;
-            font-weight: 800 !important;
-            margin-top: 8px !important;
         }
         div[data-testid="stIFrame"] > iframe {
             width: 100% !important;
-            min-height: 74dvh !important;
-        }
-        div[data-testid="stHorizontalBlock"] {
-            flex-wrap: wrap !important;
-            gap: 4px !important;
-        }
-        div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {
-            min-width: 0 !important;
-            flex: 1 1 auto !important;
-        }
-        .wa-compact-bar button {
-            padding: 4px 5px !important;
-            font-size: 11px !important;
-            min-height: 32px !important;
         }
     }
     </style>
@@ -1482,7 +1426,7 @@ with vid_right:
 
 st.markdown("---")
 
-# --- TRUE FULL-SCREEN MOBILE CAMERA + PICCOLLAGE STUDIO ---
+# --- WHATSAPP FULL-SCREEN CAMERA + 0.5x/1x/2x/3x ZOOM + Aa TEXT & PEN EDITOR ---
 added_count = sum(1 for v in st.session_state.pic_bytes_store.values() if v is not None)
 cur_slot = st.session_state.active_photo_slot
 if cur_slot not in range(1, MAX_PICS + 1):
@@ -1493,12 +1437,12 @@ cur_tool = st.session_state.wa_draw_tool
 is_fs_mode = bool(st.session_state.freestyle_active)
 
 st.markdown(
-    f'<div class="section-bar">PICCOLLAGE STUDIO - FULL MOBILE CAMERA, 4-EDGE STRETCH, TEXT & TOOLS ({added_count}/{MAX_PICS} PHOTOS - SLOT #{cur_slot})</div>',
+    f'<div class="section-bar">WHATSAPP CAMERA, ZOOM (0.5x-3x), Aa TEXT & PEN ({added_count}/{MAX_PICS} PHOTOS - SLOT #{cur_slot})</div>',
     unsafe_allow_html=True
 )
 
 if is_order_locked:
-    st.info("Order start karne ke baad camera aur PicCollage studio open ho jayega.")
+    st.info("Order start karne ke baad camera aur photo editor open ho jayega.")
 else:
     st.markdown('<div class="wa-cam-shell">', unsafe_allow_html=True)
 
@@ -1540,15 +1484,141 @@ else:
     redo_clicked = tb8.button("↪️", key="wa_bar_redo", help="Redo", use_container_width=True)
     st.markdown('</div>', unsafe_allow_html=True)
 
+    # True WhatsApp-like Full-Screen Camera with 0.5x, 1x, 2x, 3x Zoom + Flip + Capture
     if st.session_state.wa_cam_active:
-        cam_snap = st.camera_input(f"Full Screen Camera - Slot #{cur_slot}", key=f"wa_inline_cam_{cur_slot}")
-        if cam_snap is not None:
-            st.session_state.pic_bytes_store[cur_slot] = cam_snap.getvalue()
-            if is_fs_mode:
-                st.session_state.freestyle_photos.append(cam_snap.getvalue())
-            st.session_state.wa_cam_active = False
-            st.session_state.wa_draw_tool = "text"
-            st.rerun()
+        wa_full_cam_html = f"""
+        <div id="waFullCamOverlay" style="position:fixed;inset:0;width:100vw;height:100dvh;z-index:999995;background:#000000;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;font-family:sans-serif;">
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:rgba(0,0,0,0.65);z-index:5;">
+                <button type="button" id="waCamCloseBtn" style="width:38px;height:38px;border-radius:50%;border:none;background:rgba(255,255,255,0.22);color:#fff;font-size:18px;font-weight:bold;cursor:pointer;">✕</button>
+                <span style="color:#fff;font-size:13px;font-weight:700;">Slot #{cur_slot}</span>
+                <button type="button" id="waCamFlashBtn" style="width:38px;height:38px;border-radius:50%;border:none;background:rgba(255,255,255,0.22);color:#fff;font-size:16px;cursor:pointer;">⚡</button>
+            </div>
+
+            <div style="position:relative;flex:1 1 auto;width:100%;height:100%;overflow:hidden;background:#000;display:flex;align-items:center;justify-content:center;">
+                <video id="waCamVideo" autoplay playsinline muted style="width:100%;height:100%;object-fit:cover;transform:scale(1);transform-origin:center center;transition:transform 0.15s ease;"></video>
+                <canvas id="waSnapCanvas" style="display:none;"></canvas>
+                <div id="waCamErrMsg" style="position:absolute;color:#fff;padding:16px;text-align:center;font-size:13px;"></div>
+            </div>
+
+            <div style="background:rgba(0,0,0,0.82);padding:10px 12px 18px 12px;z-index:5;">
+                <div style="display:flex;justify-content:center;gap:8px;margin-bottom:12px;">
+                    <button type="button" class="wa-zoom-btn" data-z="0.5" style="padding:5px 10px;border-radius:999px;border:none;background:rgba(255,255,255,0.18);color:#fff;font-size:12px;font-weight:700;cursor:pointer;">0.5x</button>
+                    <button type="button" class="wa-zoom-btn" data-z="1.0" style="padding:5px 11px;border-radius:999px;border:none;background:#ffd54f;color:#000;font-size:12px;font-weight:800;cursor:pointer;">1x</button>
+                    <button type="button" class="wa-zoom-btn" data-z="2.0" style="padding:5px 10px;border-radius:999px;border:none;background:rgba(255,255,255,0.18);color:#fff;font-size:12px;font-weight:700;cursor:pointer;">2x</button>
+                    <button type="button" class="wa-zoom-btn" data-z="3.0" style="padding:5px 10px;border-radius:999px;border:none;background:rgba(255,255,255,0.18);color:#fff;font-size:12px;font-weight:700;cursor:pointer;">3x</button>
+                </div>
+
+                <div style="display:flex;justify-content:space-around;align-items:center;">
+                    <button type="button" id="waOpenGalFromCam" style="width:46px;height:46px;border-radius:50%;border:none;background:rgba(255,255,255,0.2);color:#fff;font-size:18px;cursor:pointer;">🖼</button>
+                    <button type="button" id="waShutterBtn" style="width:68px;height:68px;border-radius:50%;border:4px solid #fff;background:#ffffff;cursor:pointer;box-shadow:0 0 0 2px rgba(255,255,255,0.4);"></button>
+                    <button type="button" id="waFlipCamBtn" style="width:46px;height:46px;border-radius:50%;border:none;background:rgba(255,255,255,0.2);color:#fff;font-size:18px;cursor:pointer;">🔄</button>
+                </div>
+
+                <div id="waCapturedPreviewBox" style="display:none;margin-top:10px;text-align:center;">
+                    <img id="waCapturedImg" style="max-height:90px;border-radius:6px;border:2px solid #00a884;margin-bottom:6px;" />
+                    <div>
+                        <a id="waDownloadSnapLink" style="display:inline-block;padding:6px 12px;background:#00a884;color:#fff;border-radius:6px;text-decoration:none;font-size:12px;font-weight:700;">Photo Download Karein & 📁 Pic Se Add Karein</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <script>
+        (function() {{
+            const parentWin = window.parent;
+            const doc = parentWin.document;
+            const video = document.getElementById("waCamVideo");
+            const snapCanvas = document.getElementById("waSnapCanvas");
+            const errMsg = document.getElementById("waCamErrMsg");
+            const zoomBtns = Array.from(document.querySelectorAll(".wa-zoom-btn"));
+            const shutterBtn = document.getElementById("waShutterBtn");
+            const flipBtn = document.getElementById("waFlipCamBtn");
+            const closeBtn = document.getElementById("waCamCloseBtn");
+            const galBtn = document.getElementById("waOpenGalFromCam");
+            const capBox = document.getElementById("waCapturedPreviewBox");
+            const capImg = document.getElementById("waCapturedImg");
+            const dlLink = document.getElementById("waDownloadSnapLink");
+
+            let curStream = null;
+            let facing = "environment";
+            let curZoom = 1.0;
+
+            function applyZoom(z) {{
+                curZoom = z;
+                video.style.transform = `scale(${{z}})`;
+                zoomBtns.forEach(b => {{
+                    const active = parseFloat(b.getAttribute("data-z")) === z;
+                    b.style.background = active ? "#ffd54f" : "rgba(255,255,255,0.18)";
+                    b.style.color = active ? "#000" : "#fff";
+                }});
+            }}
+
+            zoomBtns.forEach(b => {{
+                b.addEventListener("click", () => applyZoom(parseFloat(b.getAttribute("data-z"))));
+            }});
+
+            async function startCamStream() {{
+                if (curStream) {{
+                    curStream.getTracks().forEach(t => t.stop());
+                }}
+                try {{
+                    curStream = await navigator.mediaDevices.getUserMedia({{
+                        video: {{ facingMode: facing }},
+                        audio: false
+                    }});
+                    video.srcObject = curStream;
+                    errMsg.textContent = "";
+                }} catch (e) {{
+                    errMsg.textContent = "Camera open nahi ho saka: " + e.message;
+                }}
+            }}
+
+            flipBtn.addEventListener("click", () => {{
+                facing = (facing === "environment") ? "user" : "environment";
+                startCamStream();
+            }});
+
+            shutterBtn.addEventListener("click", () => {{
+                if (!video.videoWidth || !video.videoHeight) return;
+                const vw = video.videoWidth;
+                const vh = video.videoHeight;
+                snapCanvas.width = vw;
+                snapCanvas.height = vh;
+                const sctx = snapCanvas.getContext("2d");
+                sctx.save();
+                const cropW = vw / curZoom;
+                const cropH = vh / curZoom;
+                const sx = Math.max(0, (vw - cropW) / 2);
+                const sy = Math.max(0, (vh - cropH) / 2);
+                sctx.drawImage(video, sx, sy, cropW, cropH, 0, 0, vw, vh);
+                sctx.restore();
+                const dataUrl = snapCanvas.toDataURL("image/jpeg", 0.92);
+                capImg.src = dataUrl;
+                dlLink.href = dataUrl;
+                dlLink.download = "Order_{order_no}_{sub_no}_Slot{cur_slot}.jpg";
+                capBox.style.display = "block";
+            }});
+
+            function clickStreamlitToolbarBtn(labelText) {{
+                const btns = Array.from(doc.querySelectorAll("button"));
+                const target = btns.find(b => (b.innerText || "").includes(labelText));
+                if (target) target.click();
+            }}
+
+            closeBtn.addEventListener("click", () => {{
+                if (curStream) curStream.getTracks().forEach(t => t.stop());
+                clickStreamlitToolbarBtn("Cam");
+            }});
+
+            galBtn.addEventListener("click", () => {{
+                if (curStream) curStream.getTracks().forEach(t => t.stop());
+                clickStreamlitToolbarBtn("Pic");
+            }});
+
+            startCamStream();
+        }})();
+        </script>
+        """
+        components.html(wa_full_cam_html, height=660)
 
     if st.session_state.wa_gallery_active:
         gal_files = st.file_uploader(
@@ -1699,11 +1769,11 @@ else:
             const singleB64 = {js_single_b64};
             const fsB64List = {js_fs_list};
 
-            const stateKey = "ganpati_wa_pc_v14_{order_no}_{sub_no}_{stage_key_id}";
-            const histKey = "ganpati_wa_pc_hist_v14_{order_no}_{sub_no}_{stage_key_id}";
-            const seqKey = "ganpati_wa_pc_seq_v14_{order_no}_{sub_no}_{stage_key_id}";
-            const spawnKey = "ganpati_wa_pc_spawn_v14_{order_no}_{sub_no}_{stage_key_id}";
-            const styleKey = "ganpati_wa_pc_style_v14_{order_no}_{sub_no}_{stage_key_id}";
+            const stateKey = "ganpati_wa_pc_v15_{order_no}_{sub_no}_{stage_key_id}";
+            const histKey = "ganpati_wa_pc_hist_v15_{order_no}_{sub_no}_{stage_key_id}";
+            const seqKey = "ganpati_wa_pc_seq_v15_{order_no}_{sub_no}_{stage_key_id}";
+            const spawnKey = "ganpati_wa_pc_spawn_v15_{order_no}_{sub_no}_{stage_key_id}";
+            const styleKey = "ganpati_wa_pc_style_v15_{order_no}_{sub_no}_{stage_key_id}";
 
             function defaultPhotos() {{
                 const presets = [
