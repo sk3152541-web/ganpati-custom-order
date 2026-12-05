@@ -1334,11 +1334,13 @@ else:
         js_auto_cam = "true" if st.session_state.wa_start_in_cam else "false"
         stage_key_id = f"unified_{cur_slot}_{st.session_state.cam_session_counter}"
 
-        # Single unified stage: Photo snap, Live Video recording, Audio recording, and Edit tools inside one screen
+        # Real HTML input trigger so mobile soft keyboard opens on Aa Text and syncs to canvas sticker
         unified_canvas_html = f"""
         <div style="position:relative;width:100%;height:78dvh;min-height:500px;max-height:88dvh;background:#0b141a;border-radius:14px;overflow:hidden;font-family:Arial,sans-serif;">
             <video id="hidCamVideo_{stage_key_id}" autoplay playsinline muted style="display:none;"></video>
             <canvas id="waUnifiedCanvas_{stage_key_id}" tabindex="0" style="width:100%;height:100%;display:block;touch-action:none;cursor:grab;background:#0b141a;outline:none;"></canvas>
+
+            <input type="text" id="mobTextProxy_{stage_key_id}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Type text..." style="position:fixed;left:16px;bottom:20px;z-index:999996;width:calc(100vw - 32px);max-width:420px;padding:10px 14px;border-radius:10px;border:2px solid #00a884;background:rgba(17,27,33,0.96);color:#ffffff;font-size:16px;font-weight:700;display:none;box-shadow:0 6px 18px rgba(0,0,0,0.55);outline:none;" />
 
             <div style="position:fixed;top:16px;left:18px;z-index:999995;display:flex;gap:6px;background:rgba(15,23,30,0.82);padding:5px 8px;border-radius:999px;border:1px solid rgba(255,255,255,0.28);">
                 <button type="button" id="modePhotoBtn_{stage_key_id}" style="padding:5px 11px;border-radius:999px;border:none;background:#00a884;color:#fff;font-size:12px;font-weight:800;cursor:pointer;">📷 Photo</button>
@@ -1408,7 +1410,8 @@ else:
             const canvas = document.getElementById("waUnifiedCanvas_{stage_key_id}");
             const vidEl = document.getElementById("hidCamVideo_{stage_key_id}");
             const snapBtn = document.getElementById("snapBtn_{stage_key_id}");
-            if (!canvas || !vidEl) return;
+            const mobTextProxy = document.getElementById("mobTextProxy_{stage_key_id}");
+            if (!canvas || !vidEl || !mobTextProxy) return;
             const ctx = canvas.getContext("2d");
             const workCanvas = document.createElement("canvas");
             const workCtx = workCanvas.getContext("2d");
@@ -1443,7 +1446,7 @@ else:
 
             const initB64 = {js_init_b64};
             const autoStartCam = {js_auto_cam};
-            const stateKey = "ganpati_wa_unified_v34_{order_no}_{sub_no}_{stage_key_id}";
+            const stateKey = "ganpati_wa_unified_v35_{order_no}_{sub_no}_{stage_key_id}";
 
             let mediaStream = null;
             let liveCamLoopId = null;
@@ -1454,25 +1457,6 @@ else:
             let audStream = null;
             let audRecorder = null;
             let audChunks = [];
-
-            function setModeTabStyle(mode) {{
-                activeMediaMode = mode;
-                const tabs = [
-                    {{ el: modePhotoBtn, key: "photo" }},
-                    {{ el: modeVideoBtn, key: "video" }},
-                    {{ el: modeAudioBtn, key: "audio" }}
-                ];
-                tabs.forEach(t => {{
-                    if (!t.el) return;
-                    const on = t.key === mode;
-                    t.el.style.background = on ? "#00a884" : "#202c33";
-                    t.el.style.color = on ? "#ffffff" : "#e9edef";
-                    t.el.style.fontWeight = on ? "800" : "700";
-                }});
-                if (vidCtrlBar) vidCtrlBar.style.display = (mode === "video") ? "block" : "none";
-                if (audCtrlBar) audCtrlBar.style.display = (mode === "audio") ? "block" : "none";
-                if (snapBtn) snapBtn.style.display = (mode === "photo" && isLiveCamMode) ? "block" : "none";
-            }}
 
             function loadSnapshot() {{
                 try {{
@@ -1518,6 +1502,60 @@ else:
             let singleImg = null;
             let imgLoaded = false;
 
+            function syncMobileKeyboardInput() {{
+                const canType = (!isLiveCamMode && activeMediaMode === "photo" && drawTool === "text" && selectedTextIdx >= 0 && !!textItems[selectedTextIdx]);
+                if (!canType) {{
+                    mobTextProxy.style.display = "none";
+                    return;
+                }}
+                mobTextProxy.style.display = "block";
+                const curTxt = String(textItems[selectedTextIdx].text || "");
+                if (mobTextProxy.value !== curTxt) {{
+                    mobTextProxy.value = curTxt;
+                }}
+                setTimeout(() => {{
+                    try {{
+                        mobTextProxy.focus();
+                        const len = mobTextProxy.value.length;
+                        mobTextProxy.setSelectionRange(len, len);
+                    }} catch (e) {{}}
+                }}, 20);
+            }}
+
+            mobTextProxy.addEventListener("input", function() {{
+                if (isLiveCamMode || activeMediaMode !== "photo" || drawTool !== "text") return;
+                if (selectedTextIdx < 0 || !textItems[selectedTextIdx]) return;
+                const tgt = textItems[selectedTextIdx];
+                tgt.text = String(mobTextProxy.value || "");
+                tgt.color = activeColor;
+                tgt.boxColor = activeBoxColor;
+                tgt.bgMode = bgMode;
+                tgt.textFormat = textFormat;
+                cursorVisible = true;
+                saveStateAndPushUndo();
+                renderScene();
+            }});
+
+            function setModeTabStyle(mode) {{
+                activeMediaMode = mode;
+                const tabs = [
+                    {{ el: modePhotoBtn, key: "photo" }},
+                    {{ el: modeVideoBtn, key: "video" }},
+                    {{ el: modeAudioBtn, key: "audio" }}
+                ];
+                tabs.forEach(t => {{
+                    if (!t.el) return;
+                    const on = t.key === mode;
+                    t.el.style.background = on ? "#00a884" : "#202c33";
+                    t.el.style.color = on ? "#ffffff" : "#e9edef";
+                    t.el.style.fontWeight = on ? "800" : "700";
+                }});
+                if (vidCtrlBar) vidCtrlBar.style.display = (mode === "video") ? "block" : "none";
+                if (audCtrlBar) audCtrlBar.style.display = (mode === "audio") ? "block" : "none";
+                if (snapBtn) snapBtn.style.display = (mode === "photo" && isLiveCamMode) ? "block" : "none";
+                syncMobileKeyboardInput();
+            }}
+
             function stopLiveCamStream() {{
                 isLiveCamMode = false;
                 if (snapBtn) snapBtn.style.display = "none";
@@ -1532,6 +1570,7 @@ else:
                     mediaStream.getTracks().forEach(t => t.stop());
                     mediaStream = null;
                 }}
+                syncMobileKeyboardInput();
             }}
 
             function stopAudioStream() {{
@@ -1557,6 +1596,7 @@ else:
             async function startUnifiedLiveCam(withAudioTrack) {{
                 stopLiveCamStream();
                 isLiveCamMode = true;
+                syncMobileKeyboardInput();
                 if (snapBtn) snapBtn.style.display = (activeMediaMode === "photo") ? "block" : "none";
                 canvas.width = 960;
                 canvas.height = 640;
@@ -1731,6 +1771,7 @@ else:
                         selectedTextIdx = -1;
                         saveStateAndPushUndo();
                         renderScene();
+                        syncMobileKeyboardInput();
                     }};
                     singleImg.src = dataUrl;
                 }});
@@ -1748,6 +1789,7 @@ else:
                     btn.style.color = active ? "#ffffff" : "#e9edef";
                 }});
                 updateCursorStyle();
+                syncMobileKeyboardInput();
             }}
 
             function saveStateAndPushUndo() {{
@@ -1768,6 +1810,7 @@ else:
                 showAlignGuideNow = false;
                 try {{ sessionStorage.setItem(stateKey, sStr); }} catch (e) {{}}
                 renderScene();
+                syncMobileKeyboardInput();
             }}
 
             function spawnTextSticker() {{
@@ -1789,7 +1832,7 @@ else:
                 cursorVisible = true;
                 saveStateAndPushUndo();
                 renderScene();
-                try {{ canvas.focus(); }} catch (e) {{}}
+                syncMobileKeyboardInput();
             }}
 
             function applySelectedStyle() {{
@@ -1814,7 +1857,7 @@ else:
                 e.preventDefault();
                 e.stopPropagation();
                 menuPanel.style.display = "none";
-                try {{ canvas.focus(); }} catch (err) {{}}
+                syncMobileKeyboardInput();
             }});
 
             toolBtns.forEach(btn => {{
@@ -1858,6 +1901,7 @@ else:
                 showAlignGuideNow = false;
                 saveStateAndPushUndo();
                 renderScene();
+                syncMobileKeyboardInput();
             }});
 
             txtColEl.addEventListener("input", function() {{
@@ -2222,6 +2266,7 @@ else:
                 singleImg.onload = () => {{
                     imgLoaded = true;
                     renderScene();
+                    syncMobileKeyboardInput();
                 }};
                 singleImg.src = "data:image/jpeg;base64," + initB64;
             }}
@@ -2244,6 +2289,7 @@ else:
                     const curStr = String(tgt.text || "");
                     if (curStr.length > 0) {{
                         tgt.text = curStr.slice(0, -1);
+                        mobTextProxy.value = tgt.text;
                         cursorVisible = true;
                         saveStateAndPushUndo();
                         renderScene();
@@ -2255,6 +2301,7 @@ else:
                     e.preventDefault();
                     e.stopPropagation();
                     tgt.text = String(tgt.text || "") + "\\n";
+                    mobTextProxy.value = tgt.text;
                     cursorVisible = true;
                     saveStateAndPushUndo();
                     renderScene();
@@ -2266,6 +2313,7 @@ else:
                     e.stopPropagation();
                     const nextRaw = String(tgt.text || "") + e.key;
                     tgt.text = nextRaw;
+                    mobTextProxy.value = nextRaw;
                     tgt.color = activeColor;
                     tgt.boxColor = activeBoxColor;
                     tgt.bgMode = bgMode;
@@ -2360,7 +2408,6 @@ else:
 
             function handlePointerDown(clientX, clientY) {{
                 if (isLiveCamMode || activeMediaMode !== "photo") return;
-                try {{ canvas.focus(); }} catch (e) {{}}
                 cursorVisible = true;
                 pointerStart = {{ x: clientX, y: clientY }};
                 dragMovedEnough = false;
@@ -2402,10 +2449,12 @@ else:
                             selectedTextIdx = textItems.length > 0 ? textItems.length - 1 : -1;
                             saveStateAndPushUndo();
                             renderScene();
+                            syncMobileKeyboardInput();
                             return;
                         }}
                         dragOp = part + "_txt:" + i;
                         renderScene();
+                        syncMobileKeyboardInput();
                         return;
                     }}
                 }}
@@ -2413,6 +2462,7 @@ else:
                 selectedTextIdx = -1;
                 showAlignGuideNow = false;
                 renderScene();
+                syncMobileKeyboardInput();
             }}
 
             function handlePointerMove(clientX, clientY) {{
