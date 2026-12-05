@@ -10,7 +10,6 @@ import io
 import os
 import urllib.parse
 from fpdf import FPDF
-from streamlit_mic_recorder import mic_recorder
 
 try:
     import pypdfium2 as pdfium
@@ -21,7 +20,7 @@ except Exception:
 # --- PAGE CONFIG ---
 st.set_page_config(page_title="Ganpati Textiles - Custom Order Entry", layout="wide")
 
-# --- CUSTOM STYLING + FULL-SCREEN MOBILE CAMERA & SINGLE-SCREEN OVERLAY ---
+# --- CUSTOM STYLING + SINGLE-SCREEN UNIFIED CAMERA, VIDEO, AUDIO & EDITOR ---
 st.markdown("""
     <style>
     .stApp { background-color: #d9e8f5; }
@@ -69,15 +68,6 @@ st.markdown("""
         color: #0b2545;
         margin-top: 6px;
     }
-    .wa-full-stage {
-        position: relative;
-        width: 100%;
-        min-height: 78dvh;
-        background-color: #0b141a;
-        border-radius: 14px;
-        overflow: hidden;
-        border: 1px solid #22323c;
-    }
     @media (max-width: 768px) {
         .block-container {
             padding-left: 0.25rem !important;
@@ -85,60 +75,6 @@ st.markdown("""
             padding-top: 0.35rem !important;
             padding-bottom: 1rem !important;
             max-width: 100vw !important;
-        }
-        .wa-full-stage {
-            position: fixed !important;
-            inset: 0 !important;
-            width: 100vw !important;
-            height: 100dvh !important;
-            min-height: 100dvh !important;
-            max-height: 100dvh !important;
-            border-radius: 0 !important;
-            border: none !important;
-            z-index: 999990 !important;
-            overflow: hidden !important;
-        }
-        div[data-testid="stCameraInput"] {
-            position: fixed !important;
-            inset: 0 !important;
-            width: 100vw !important;
-            height: 100dvh !important;
-            max-width: 100vw !important;
-            max-height: 100dvh !important;
-            z-index: 999991 !important;
-            background-color: #000000 !important;
-            padding: 8px 8px 68px 8px !important;
-            margin: 0 !important;
-            display: flex !important;
-            flex-direction: column !important;
-            justify-content: space-between !important;
-            overflow-y: auto !important;
-        }
-        div[data-testid="stCameraInput"] > div,
-        div[data-testid="stCameraInput"] > div > div {
-            width: 100% !important;
-            max-width: 100% !important;
-            flex: 1 1 auto !important;
-            display: flex !important;
-            flex-direction: column !important;
-            justify-content: center !important;
-        }
-        div[data-testid="stCameraInput"] video,
-        div[data-testid="stCameraInput"] img {
-            width: 100% !important;
-            max-width: 100% !important;
-            height: 78dvh !important;
-            min-height: 78dvh !important;
-            max-height: 78dvh !important;
-            object-fit: cover !important;
-            border-radius: 10px !important;
-        }
-        div[data-testid="stCameraInput"] button {
-            width: 100% !important;
-            min-height: 48px !important;
-            font-size: 15px !important;
-            font-weight: 800 !important;
-            margin-top: 8px !important;
         }
         div[data-testid="stIFrame"] > iframe {
             width: 100% !important;
@@ -548,12 +484,12 @@ if "active_photo_slot" not in st.session_state:
     st.session_state.active_photo_slot = 1
 if "wa_stage_open" not in st.session_state:
     st.session_state.wa_stage_open = False
-if "wa_cam_active" not in st.session_state:
-    st.session_state.wa_cam_active = False
+if "wa_start_in_cam" not in st.session_state:
+    st.session_state.wa_start_in_cam = False
 if "wa_gallery_active" not in st.session_state:
     st.session_state.wa_gallery_active = False
-if "wa_caption_text" not in st.session_state:
-    st.session_state.wa_caption_text = ""
+if "cam_session_counter" not in st.session_state:
+    st.session_state.cam_session_counter = 1
 if "selected_item" not in st.session_state:
     st.session_state.selected_item = "SHIRT"
 if "item_measurements" not in st.session_state:
@@ -574,6 +510,8 @@ if "editing_order_id" not in st.session_state:
     st.session_state.editing_order_id = None
 if "loaded_video_path" not in st.session_state:
     st.session_state.loaded_video_path = ""
+if "loaded_audio_path" not in st.session_state:
+    st.session_state.loaded_audio_path = ""
 if "last_saved_order" not in st.session_state:
     st.session_state.last_saved_order = None
 if "last_saved_imgs" not in st.session_state:
@@ -643,12 +581,13 @@ def reset_form_for_new_order():
     st.session_state.start_gate_error = ""
     st.session_state.show_pdf_preview = False
     st.session_state.loaded_video_path = ""
+    st.session_state.loaded_audio_path = ""
     st.session_state.pic_bytes_store = {i: None for i in range(1, MAX_PICS + 1)}
     st.session_state.active_photo_slot = 1
     st.session_state.wa_stage_open = False
-    st.session_state.wa_cam_active = False
+    st.session_state.wa_start_in_cam = False
     st.session_state.wa_gallery_active = False
-    st.session_state.wa_caption_text = ""
+    st.session_state.cam_session_counter += 1
     st.session_state.last_saved_order = None
     st.session_state.last_saved_imgs = []
     st.session_state.last_pdf_bytes = None
@@ -726,6 +665,7 @@ def load_order_into_form(order_id):
     st.session_state["f_dupatta_colour"] = str(r.get("dupatta_colour") or "")
     st.session_state["f_dupatta_fabric_name"] = str(r.get("dupatta_fabric_name") or "")
     st.session_state.loaded_video_path = str(r.get("video_path") or "")
+    st.session_state.loaded_audio_path = str(r.get("audio_path") or "")
 
     for i in range(1, 11):
         st.session_state[f"rem_{i}"] = ""
@@ -1197,7 +1137,7 @@ with c4:
 
 st.markdown("---")
 
-# --- ROW 2: ITEM + HEAD + SIZE INPUTS (LEFT) | UPPER / LOWER / DUPATTA + REMARKS + AUDIO (RIGHT) ---
+# --- ROW 2: ITEM + HEAD + SIZE INPUTS (LEFT) | UPPER / LOWER / DUPATTA + REMARKS (RIGHT) ---
 left_col, right_col = st.columns([1.5, 1.4])
 
 def read_item_df_from_inputs(itm):
@@ -1325,147 +1265,33 @@ with right_col:
         for i in range(6, 11):
             remarks_dict[str(i)] = st.text_input(f"{i}.", key=f"rem_{i}", label_visibility="collapsed", placeholder=f"Note {i}", disabled=is_order_locked)
 
-    st.markdown('<div class="section-bar">VOICE / AUDIO INSTRUCTION RECORDING</div>', unsafe_allow_html=True)
-    audio_out = mic_recorder(
-        start_prompt="Start Recording",
-        stop_prompt="Stop Recording",
-        just_once=False,
-        use_container_width=True,
-        key="order_mic_recorder"
-    )
-    saved_audio_path = ""
-    if audio_out and audio_out.get("bytes") and not is_order_locked:
-        saved_audio_path = os.path.join(AUDIO_DIR, f"{order_no}_{sub_no}_voice.wav")
-        with open(saved_audio_path, "wb") as af:
-            af.write(audio_out["bytes"])
-        st.audio(audio_out["bytes"], format="audio/wav")
-        st.caption(f"Saved audio: {saved_audio_path}")
-
 st.markdown("---")
 
-# --- DEDICATED VIDEO SECTION (LIVE CAMERA RECORD + UPLOAD) ---
-st.markdown('<div class="section-bar">ORDER VIDEO - LIVE CAMERA RECORD & UPLOAD</div>', unsafe_allow_html=True)
-vid_left, vid_right = st.columns([1.4, 1.2])
-
-with vid_left:
-    st.markdown("**Live Video Recording (Usi waqt design/measurement ki live video banayein):**")
-    live_vid_html = f"""
-    <div style="background:#eef6fc;border:1px solid #2b547e;border-radius:6px;padding:10px;">
-        <video id="livePreview" autoplay playsinline muted style="width:100%;max-height:230px;background:#000;border-radius:4px;"></video>
-        <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" id="btnStartCam" style="padding:6px 12px;background:#1f4e78;color:#fff;border:none;border-radius:4px;cursor:pointer;font-weight:bold;">Open Camera</button>
-            <button type="button" id="btnRecStart" disabled style="padding:6px 12px;background:#c62828;color:#fff;border:none;border-radius:4px;cursor:pointer;font-weight:bold;">Record Live Video</button>
-            <button type="button" id="btnRecStop" disabled style="padding:6px 12px;background:#455a64;color:#fff;border:none;border-radius:4px;cursor:pointer;font-weight:bold;">Stop & Download</button>
-        </div>
-        <div id="vidStatus" style="margin-top:6px;font-size:12px;color:#0b2545;font-weight:600;">Camera band hai. Pehle Open Camera dabayein.</div>
-        <a id="dlRecordedLink" style="display:none;margin-top:6px;font-size:12px;color:#1b5e20;font-weight:bold;">Save Recorded Video File</a>
-    </div>
-    <script>
-    let streamRef = null;
-    let recorderRef = null;
-    let chunksRef = [];
-
-    const videoEl = document.getElementById("livePreview");
-    const btnOpen = document.getElementById("btnStartCam");
-    const btnRec = document.getElementById("btnRecStart");
-    const btnStop = document.getElementById("btnRecStop");
-    const statusEl = document.getElementById("vidStatus");
-    const dlLink = document.getElementById("dlRecordedLink");
-
-    btnOpen.onclick = async () => {{
-        try {{
-            streamRef = await navigator.mediaDevices.getUserMedia({{
-                video: {{ facingMode: "environment" }},
-                audio: true
-            }});
-            videoEl.srcObject = streamRef;
-            btnRec.disabled = false;
-            statusEl.innerText = "Camera chalu hai. 'Record Live Video' dabayein.";
-        }} catch (err) {{
-            statusEl.innerText = "Camera permission/error: " + err.message;
-        }}
-    }};
-
-    btnRec.onclick = () => {{
-        if (!streamRef) return;
-        chunksRef = [];
-        const options = MediaRecorder.isTypeSupported("video/webm;codecs=vp8,opus")
-            ? {{ mimeType: "video/webm;codecs=vp8,opus" }}
-            : {{}};
-        recorderRef = new MediaRecorder(streamRef, options);
-        recorderRef.ondataavailable = (e) => {{
-            if (e.data && e.data.size > 0) chunksRef.push(e.data);
-        }};
-        recorderRef.onstop = () => {{
-            const blob = new Blob(chunksRef, {{ type: "video/webm" }});
-            const url = URL.createObjectURL(blob);
-            dlLink.href = url;
-            dlLink.download = "Order_{order_no}_{sub_no}_live_video.webm";
-            dlLink.style.display = "inline-block";
-            dlLink.innerText = "Recorded Video Download Karein (phir right side se Upload karein)";
-            statusEl.innerText = "Recording ruk gayi. File download karke right side mein upload karein.";
-        }};
-        recorderRef.start();
-        btnRec.disabled = true;
-        btnStop.disabled = false;
-        statusEl.innerText = "Live recording chal rahi hai...";
-    }};
-
-    btnStop.onclick = () => {{
-        if (recorderRef && recorderRef.state !== "inactive") {{
-            recorderRef.stop();
-        }}
-        btnRec.disabled = false;
-        btnStop.disabled = true;
-    }};
-    </script>
-    """
-    components.html(live_vid_html, height=325)
-
-with vid_right:
-    st.markdown("**Attach / Upload Video File (Live recorded ya gallery ki video yahan lagayein):**")
-    up_video = st.file_uploader(
-        "Select Video (WEBM, MP4, MOV, AVI, MKV)",
-        type=["webm", "mp4", "mov", "avi", "mkv"],
-        key="order_video_uploader",
-        disabled=is_order_locked
-    )
-    active_video_path = st.session_state.loaded_video_path or ""
-    if up_video is not None and not is_order_locked:
-        ext = os.path.splitext(up_video.name)[1].lower() or ".mp4"
-        save_vid_path = os.path.join(VIDEO_DIR, f"{order_no}_{sub_no}_video{ext}")
-        with open(save_vid_path, "wb") as vf:
-            vf.write(up_video.getvalue())
-        active_video_path = save_vid_path
-        st.session_state.loaded_video_path = save_vid_path
-
-    if active_video_path and os.path.exists(active_video_path):
-        st.video(active_video_path)
-        st.caption(f"Saved video: {active_video_path}")
-
-st.markdown("---")
-
-# --- SINGLE-SCREEN PHOTO / CAMERA WITH FLOATING CORNER ICON & AUTOMATIC TOOLS (NO SLIDER) ---
+# --- SINGLE UNIFIED SCREEN: PHOTO + VIDEO + AUDIO + EDIT ON ONE SINGLE CANVAS ---
 cur_slot = st.session_state.active_photo_slot
 if cur_slot not in range(1, MAX_PICS + 1):
     cur_slot = 1
     st.session_state.active_photo_slot = 1
 
-st.markdown('<div class="section-bar">ORDER PHOTO / CAMERA</div>', unsafe_allow_html=True)
+st.markdown('<div class="section-bar">ORDER PHOTO / CAMERA (PHOTO + VIDEO + AUDIO)</div>', unsafe_allow_html=True)
+
+saved_audio_path = st.session_state.loaded_audio_path or ""
+active_video_path = st.session_state.loaded_video_path or ""
 
 if is_order_locked:
-    st.info("Order start karne ke baad camera aur photo screen open ho jayegi.")
+    st.info("Order start karne ke baad camera, video, audio aur photo screen open ho jayegi.")
 else:
     if not st.session_state.wa_stage_open:
         entry_c1, entry_c2 = st.columns([1.4, 1.4])
         if entry_c1.button("Open Camera Screen", key="btn_open_wa_cam_screen", type="primary", use_container_width=True):
             st.session_state.wa_stage_open = True
-            st.session_state.wa_cam_active = True
+            st.session_state.wa_start_in_cam = True
             st.session_state.wa_gallery_active = False
+            st.session_state.cam_session_counter += 1
             st.rerun()
         if entry_c2.button("Open Photo / Gallery Screen", key="btn_open_wa_gal_screen", use_container_width=True):
             st.session_state.wa_stage_open = True
-            st.session_state.wa_cam_active = False
+            st.session_state.wa_start_in_cam = False
             st.session_state.wa_gallery_active = True
             st.rerun()
 
@@ -1479,958 +1305,1233 @@ else:
                     if st.button(f"Edit #{s_no}", key=f"open_edit_slot_{s_no}", use_container_width=True):
                         st.session_state.active_photo_slot = s_no
                         st.session_state.wa_stage_open = True
-                        st.session_state.wa_cam_active = False
+                        st.session_state.wa_start_in_cam = False
                         st.session_state.wa_gallery_active = False
                         st.rerun()
+    elif st.session_state.wa_gallery_active:
+        gal_files = st.file_uploader(
+            "Gallery Photo",
+            type=["jpg", "jpeg", "png"],
+            accept_multiple_files=True,
+            key=f"wa_inline_gal_{cur_slot}",
+            label_visibility="collapsed"
+        )
+        if gal_files:
+            target_idx = cur_slot
+            for gf in gal_files:
+                while target_idx <= MAX_PICS and target_idx != cur_slot and st.session_state.pic_bytes_store.get(target_idx) is not None:
+                    target_idx += 1
+                if target_idx <= MAX_PICS:
+                    st.session_state.pic_bytes_store[target_idx] = gf.getvalue()
+                    target_idx += 1
+            st.session_state.wa_gallery_active = False
+            st.session_state.wa_start_in_cam = False
+            st.rerun()
     else:
-        st.markdown('<div class="wa-full-stage">', unsafe_allow_html=True)
-
-        if st.session_state.wa_cam_active:
-            cam_snap = st.camera_input(f"Slot #{cur_slot}", key=f"wa_inline_cam_{cur_slot}", label_visibility="collapsed")
-            if cam_snap is not None:
-                snap_b = cam_snap.getvalue()
-                st.session_state.pic_bytes_store[cur_slot] = snap_b
-                st.session_state.wa_cam_active = False
-                st.rerun()
-
-        elif st.session_state.wa_gallery_active:
-            gal_files = st.file_uploader(
-                "Gallery Photo",
-                type=["jpg", "jpeg", "png"],
-                accept_multiple_files=True,
-                key=f"wa_inline_gal_{cur_slot}",
-                label_visibility="collapsed"
-            )
-            if gal_files:
-                target_idx = cur_slot
-                for gf in gal_files:
-                    while target_idx <= MAX_PICS and target_idx != cur_slot and st.session_state.pic_bytes_store.get(target_idx) is not None:
-                        target_idx += 1
-                    if target_idx <= MAX_PICS:
-                        st.session_state.pic_bytes_store[target_idx] = gf.getvalue()
-                        target_idx += 1
-                st.session_state.wa_gallery_active = False
-                st.rerun()
-
         cur_raw_bytes = st.session_state.pic_bytes_store.get(cur_slot)
-        if cur_raw_bytes is not None:
-            single_b64 = encode_jpeg_b64(cur_raw_bytes, max_w=960)
-            js_single_b64 = json.dumps(single_b64)
-            stage_key_id = f"slot_{cur_slot}"
+        init_b64 = "" if st.session_state.wa_start_in_cam or cur_raw_bytes is None else encode_jpeg_b64(cur_raw_bytes, max_w=960)
+        js_init_b64 = json.dumps(init_b64)
+        js_auto_cam = "true" if st.session_state.wa_start_in_cam else "false"
+        stage_key_id = f"unified_{cur_slot}_{st.session_state.cam_session_counter}"
 
-            # Single-screen canvas with top-right floating gear icon (image_74ada2.jpg) and inside-canvas floating settings panel
-            single_screen_html = f"""
-            <div style="position:relative;width:100%;height:78dvh;min-height:500px;max-height:88dvh;background:#0b141a;overflow:hidden;">
-                <canvas id="waSingleScreenCanvas_{stage_key_id}" tabindex="0" style="width:100%;height:100%;display:block;touch-action:none;cursor:grab;background:#0b141a;outline:none;"></canvas>
+        # Single unified stage: Photo snap, Live Video recording, Audio recording, and Edit tools inside one screen
+        unified_canvas_html = f"""
+        <div style="position:relative;width:100%;height:78dvh;min-height:500px;max-height:88dvh;background:#0b141a;border-radius:14px;overflow:hidden;font-family:Arial,sans-serif;">
+            <video id="hidCamVideo_{stage_key_id}" autoplay playsinline muted style="display:none;"></video>
+            <canvas id="waUnifiedCanvas_{stage_key_id}" tabindex="0" style="width:100%;height:100%;display:block;touch-action:none;cursor:grab;background:#0b141a;outline:none;"></canvas>
 
-                <button type="button" id="gearBtn_{stage_key_id}" title="Edit Settings" style="position:fixed;top:16px;right:18px;z-index:999995;width:44px;height:44px;border-radius:999px;border:2px solid rgba(255,255,255,0.8);background:rgba(15,23,30,0.75);color:#fff;font-size:21px;font-weight:800;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,0.45);">⚙️</button>
+            <div style="position:fixed;top:16px;left:18px;z-index:999995;display:flex;gap:6px;background:rgba(15,23,30,0.82);padding:5px 8px;border-radius:999px;border:1px solid rgba(255,255,255,0.28);">
+                <button type="button" id="modePhotoBtn_{stage_key_id}" style="padding:5px 11px;border-radius:999px;border:none;background:#00a884;color:#fff;font-size:12px;font-weight:800;cursor:pointer;">📷 Photo</button>
+                <button type="button" id="modeVideoBtn_{stage_key_id}" style="padding:5px 11px;border-radius:999px;border:none;background:#202c33;color:#e9edef;font-size:12px;font-weight:700;cursor:pointer;">🎥 Video</button>
+                <button type="button" id="modeAudioBtn_{stage_key_id}" style="padding:5px 11px;border-radius:999px;border:none;background:#202c33;color:#e9edef;font-size:12px;font-weight:700;cursor:pointer;">🎙️ Audio</button>
+            </div>
 
-                <div id="menuPanel_{stage_key_id}" style="display:none;position:fixed;top:68px;right:16px;z-index:999995;width:250px;max-width:86vw;background:rgba(17,27,33,0.96);border:1px solid #2a3942;border-radius:12px;padding:10px;color:#e9edef;box-shadow:0 10px 26px rgba(0,0,0,0.55);font-family:Arial,sans-serif;">
-                    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:8px;">
-                        <button type="button" data-tool="text" class="g-tool-btn" style="padding:7px 4px;border-radius:8px;border:1px solid #00a884;background:#00a884;color:#fff;font-size:12px;font-weight:700;cursor:pointer;">Aa Text</button>
-                        <button type="button" data-tool="pen" class="g-tool-btn" style="padding:7px 4px;border-radius:8px;border:1px solid #374852;background:#202c33;color:#e9edef;font-size:12px;font-weight:700;cursor:pointer;">✏️ Pen</button>
-                        <button type="button" data-tool="eraser" class="g-tool-btn" style="padding:7px 4px;border-radius:8px;border:1px solid #374852;background:#202c33;color:#e9edef;font-size:12px;font-weight:700;cursor:pointer;">🧽 Erase</button>
-                    </div>
-                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px;">
-                        <button type="button" data-tool="remover" class="g-tool-btn" style="padding:7px 4px;border-radius:8px;border:1px solid #374852;background:#202c33;color:#e9edef;font-size:12px;font-weight:700;cursor:pointer;">🪄 Remove</button>
-                        <button type="button" id="undoBtn_{stage_key_id}" style="padding:7px 4px;border-radius:8px;border:1px solid #374852;background:#202c33;color:#e9edef;font-size:12px;font-weight:700;cursor:pointer;">↩️ Undo</button>
-                    </div>
-                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;font-size:12px;">
-                        <label style="display:flex;align-items:center;gap:5px;cursor:pointer;">Text <input type="color" id="txtCol_{stage_key_id}" value="#D32F2F" style="width:28px;height:24px;border:none;background:none;padding:0;"></label>
-                        <label style="display:flex;align-items:center;gap:5px;cursor:pointer;">Box/Pen <input type="color" id="boxCol_{stage_key_id}" value="#FFE047" style="width:28px;height:24px;border:none;background:none;padding:0;"></label>
-                    </div>
-                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px;">
-                        <select id="bgMode_{stage_key_id}" style="padding:5px;border-radius:6px;background:#202c33;color:#e9edef;border:1px solid #374852;font-size:11px;">
-                            <option value="solid" selected>BG: Solid</option>
-                            <option value="semi">BG: Semi</option>
-                            <option value="outline">BG: Border</option>
-                            <option value="none">BG: None</option>
-                        </select>
-                        <select id="fontFmt_{stage_key_id}" style="padding:5px;border-radius:6px;background:#202c33;color:#e9edef;border:1px solid #374852;font-size:11px;">
-                            <option value="bold" selected>Bold</option>
-                            <option value="italic">Italic</option>
-                            <option value="bold_italic">Bold Italic</option>
-                            <option value="underline">Underline</option>
-                        </select>
-                    </div>
-                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
-                        <button type="button" id="clearBtn_{stage_key_id}" style="padding:6px;border-radius:7px;border:1px solid #536471;background:#111b21;color:#e9edef;font-size:11px;font-weight:700;cursor:pointer;">Clear All</button>
-                        <button type="button" id="doneBtn_{stage_key_id}" style="padding:6px;border-radius:7px;border:none;background:#00a884;color:#fff;font-size:11px;font-weight:700;cursor:pointer;">Done</button>
-                    </div>
+            <button type="button" id="snapBtn_{stage_key_id}" style="display:none;position:fixed;bottom:28px;left:50%;transform:translateX(-50%);z-index:999995;padding:12px 28px;border-radius:999px;border:2px solid #ffffff;background:#00a884;color:#ffffff;font-size:15px;font-weight:800;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,0.5);">Snap Photo</button>
+
+            <div id="vidCtrlBar_{stage_key_id}" style="display:none;position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:999995;background:rgba(17,27,33,0.95);padding:10px 14px;border-radius:14px;border:1px solid #374852;color:#fff;text-align:center;min-width:260px;">
+                <div style="display:flex;gap:8px;justify-content:center;">
+                    <button type="button" id="vidRecBtn_{stage_key_id}" style="padding:8px 16px;border-radius:999px;border:none;background:#c62828;color:#fff;font-size:13px;font-weight:800;cursor:pointer;">● Rec Video</button>
+                    <button type="button" id="vidStopBtn_{stage_key_id}" disabled style="padding:8px 16px;border-radius:999px;border:none;background:#455a64;color:#fff;font-size:13px;font-weight:800;cursor:pointer;">■ Stop & Save</button>
+                </div>
+                <div id="vidInfo_{stage_key_id}" style="margin-top:6px;font-size:11px;color:#cfd8dc;">Ready for video</div>
+                <a id="vidDlLink_{stage_key_id}" style="display:none;margin-top:4px;font-size:12px;color:#69f0ae;font-weight:700;">Download Video</a>
+            </div>
+
+            <div id="audCtrlBar_{stage_key_id}" style="display:none;position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:999995;background:rgba(17,27,33,0.95);padding:12px 16px;border-radius:14px;border:1px solid #374852;color:#fff;text-align:center;min-width:270px;">
+                <div style="display:flex;gap:8px;justify-content:center;">
+                    <button type="button" id="audRecBtn_{stage_key_id}" style="padding:8px 16px;border-radius:999px;border:none;background:#c62828;color:#fff;font-size:13px;font-weight:800;cursor:pointer;">🎙️ Rec Audio</button>
+                    <button type="button" id="audStopBtn_{stage_key_id}" disabled style="padding:8px 16px;border-radius:999px;border:none;background:#455a64;color:#fff;font-size:13px;font-weight:800;cursor:pointer;">■ Stop & Save</button>
+                </div>
+                <div id="audInfo_{stage_key_id}" style="margin-top:6px;font-size:11px;color:#cfd8dc;">Ready for voice note</div>
+                <audio id="audPlayer_{stage_key_id}" controls style="display:none;margin-top:8px;width:240px;height:32px;"></audio>
+                <a id="audDlLink_{stage_key_id}" style="display:none;margin-top:4px;font-size:12px;color:#69f0ae;font-weight:700;">Download Audio</a>
+            </div>
+
+            <button type="button" id="gearBtn_{stage_key_id}" title="Edit Settings" style="position:fixed;top:16px;right:18px;z-index:999995;width:44px;height:44px;border-radius:999px;border:2px solid rgba(255,255,255,0.8);background:rgba(15,23,30,0.75);color:#fff;font-size:21px;font-weight:800;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,0.45);">⚙️</button>
+
+            <div id="menuPanel_{stage_key_id}" style="display:none;position:fixed;top:68px;right:16px;z-index:999995;width:250px;max-width:86vw;background:rgba(17,27,33,0.96);border:1px solid #2a3942;border-radius:12px;padding:10px;color:#e9edef;box-shadow:0 10px 26px rgba(0,0,0,0.55);font-family:Arial,sans-serif;">
+                <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:8px;">
+                    <button type="button" data-tool="text" class="g-tool-btn" style="padding:7px 4px;border-radius:8px;border:1px solid #00a884;background:#00a884;color:#fff;font-size:12px;font-weight:700;cursor:pointer;">Aa Text</button>
+                    <button type="button" data-tool="pen" class="g-tool-btn" style="padding:7px 4px;border-radius:8px;border:1px solid #374852;background:#202c33;color:#e9edef;font-size:12px;font-weight:700;cursor:pointer;">✏️ Pen</button>
+                    <button type="button" data-tool="eraser" class="g-tool-btn" style="padding:7px 4px;border-radius:8px;border:1px solid #374852;background:#202c33;color:#e9edef;font-size:12px;font-weight:700;cursor:pointer;">🧽 Erase</button>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px;">
+                    <button type="button" data-tool="remover" class="g-tool-btn" style="padding:7px 4px;border-radius:8px;border:1px solid #374852;background:#202c33;color:#e9edef;font-size:12px;font-weight:700;cursor:pointer;">🪄 Remove</button>
+                    <button type="button" id="undoBtn_{stage_key_id}" style="padding:7px 4px;border-radius:8px;border:1px solid #374852;background:#202c33;color:#e9edef;font-size:12px;font-weight:700;cursor:pointer;">↩️ Undo</button>
+                </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;font-size:12px;">
+                    <label style="display:flex;align-items:center;gap:5px;cursor:pointer;">Text <input type="color" id="txtCol_{stage_key_id}" value="#D32F2F" style="width:28px;height:24px;border:none;background:none;padding:0;"></label>
+                    <label style="display:flex;align-items:center;gap:5px;cursor:pointer;">Box/Pen <input type="color" id="boxCol_{stage_key_id}" value="#FFE047" style="width:28px;height:24px;border:none;background:none;padding:0;"></label>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px;">
+                    <select id="bgMode_{stage_key_id}" style="padding:5px;border-radius:6px;background:#202c33;color:#e9edef;border:1px solid #374852;font-size:11px;">
+                        <option value="solid" selected>BG: Solid</option>
+                        <option value="semi">BG: Semi</option>
+                        <option value="outline">BG: Border</option>
+                        <option value="none">BG: None</option>
+                    </select>
+                    <select id="fontFmt_{stage_key_id}" style="padding:5px;border-radius:6px;background:#202c33;color:#e9edef;border:1px solid #374852;font-size:11px;">
+                        <option value="bold" selected>Bold</option>
+                        <option value="italic">Italic</option>
+                        <option value="bold_italic">Bold Italic</option>
+                        <option value="underline">Underline</option>
+                    </select>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                    <button type="button" id="clearBtn_{stage_key_id}" style="padding:6px;border-radius:7px;border:1px solid #536471;background:#111b21;color:#e9edef;font-size:11px;font-weight:700;cursor:pointer;">Clear All</button>
+                    <button type="button" id="doneBtn_{stage_key_id}" style="padding:6px;border-radius:7px;border:none;background:#00a884;color:#fff;font-size:11px;font-weight:700;cursor:pointer;">Done</button>
                 </div>
             </div>
-            <script>
-            (function() {{
-                const canvas = document.getElementById("waSingleScreenCanvas_{stage_key_id}");
-                if (!canvas) return;
-                const ctx = canvas.getContext("2d");
-                const workCanvas = document.createElement("canvas");
-                const workCtx = workCanvas.getContext("2d");
+        </div>
+        <script>
+        (function() {{
+            const canvas = document.getElementById("waUnifiedCanvas_{stage_key_id}");
+            const vidEl = document.getElementById("hidCamVideo_{stage_key_id}");
+            const snapBtn = document.getElementById("snapBtn_{stage_key_id}");
+            if (!canvas || !vidEl) return;
+            const ctx = canvas.getContext("2d");
+            const workCanvas = document.createElement("canvas");
+            const workCtx = workCanvas.getContext("2d");
 
-                const gearBtn = document.getElementById("gearBtn_{stage_key_id}");
-                const menuPanel = document.getElementById("menuPanel_{stage_key_id}");
-                const undoBtn = document.getElementById("undoBtn_{stage_key_id}");
-                const clearBtn = document.getElementById("clearBtn_{stage_key_id}");
-                const doneBtn = document.getElementById("doneBtn_{stage_key_id}");
-                const txtColEl = document.getElementById("txtCol_{stage_key_id}");
-                const boxColEl = document.getElementById("boxCol_{stage_key_id}");
-                const bgModeEl = document.getElementById("bgMode_{stage_key_id}");
-                const fontFmtEl = document.getElementById("fontFmt_{stage_key_id}");
-                const toolBtns = Array.from(menuPanel.querySelectorAll(".g-tool-btn"));
+            const modePhotoBtn = document.getElementById("modePhotoBtn_{stage_key_id}");
+            const modeVideoBtn = document.getElementById("modeVideoBtn_{stage_key_id}");
+            const modeAudioBtn = document.getElementById("modeAudioBtn_{stage_key_id}");
 
-                const singleB64 = {js_single_b64};
-                const stateKey = "ganpati_wa_single_v24_{order_no}_{sub_no}_{stage_key_id}";
+            const vidCtrlBar = document.getElementById("vidCtrlBar_{stage_key_id}");
+            const vidRecBtn = document.getElementById("vidRecBtn_{stage_key_id}");
+            const vidStopBtn = document.getElementById("vidStopBtn_{stage_key_id}");
+            const vidInfo = document.getElementById("vidInfo_{stage_key_id}");
+            const vidDlLink = document.getElementById("vidDlLink_{stage_key_id}");
 
-                function loadSnapshot() {{
-                    try {{
-                        const raw = sessionStorage.getItem(stateKey);
-                        if (raw) {{
-                            const p = JSON.parse(raw);
-                            if (p && Array.isArray(p.texts) && Array.isArray(p.strokes)) {{
-                                return {{
-                                    texts: p.texts,
-                                    strokes: p.strokes,
-                                    heals: Array.isArray(p.heals) ? p.heals : []
-                                }};
-                            }}
+            const audCtrlBar = document.getElementById("audCtrlBar_{stage_key_id}");
+            const audRecBtn = document.getElementById("audRecBtn_{stage_key_id}");
+            const audStopBtn = document.getElementById("audStopBtn_{stage_key_id}");
+            const audInfo = document.getElementById("audInfo_{stage_key_id}");
+            const audPlayer = document.getElementById("audPlayer_{stage_key_id}");
+            const audDlLink = document.getElementById("audDlLink_{stage_key_id}");
+
+            const gearBtn = document.getElementById("gearBtn_{stage_key_id}");
+            const menuPanel = document.getElementById("menuPanel_{stage_key_id}");
+            const undoBtn = document.getElementById("undoBtn_{stage_key_id}");
+            const clearBtn = document.getElementById("clearBtn_{stage_key_id}");
+            const doneBtn = document.getElementById("doneBtn_{stage_key_id}");
+            const txtColEl = document.getElementById("txtCol_{stage_key_id}");
+            const boxColEl = document.getElementById("boxCol_{stage_key_id}");
+            const bgModeEl = document.getElementById("bgMode_{stage_key_id}");
+            const fontFmtEl = document.getElementById("fontFmt_{stage_key_id}");
+            const toolBtns = Array.from(menuPanel.querySelectorAll(".g-tool-btn"));
+
+            const initB64 = {js_init_b64};
+            const autoStartCam = {js_auto_cam};
+            const stateKey = "ganpati_wa_unified_v34_{order_no}_{sub_no}_{stage_key_id}";
+
+            let mediaStream = null;
+            let liveCamLoopId = null;
+            let isLiveCamMode = false;
+            let activeMediaMode = "photo";
+            let vidRecorder = null;
+            let vidChunks = [];
+            let audStream = null;
+            let audRecorder = null;
+            let audChunks = [];
+
+            function setModeTabStyle(mode) {{
+                activeMediaMode = mode;
+                const tabs = [
+                    {{ el: modePhotoBtn, key: "photo" }},
+                    {{ el: modeVideoBtn, key: "video" }},
+                    {{ el: modeAudioBtn, key: "audio" }}
+                ];
+                tabs.forEach(t => {{
+                    if (!t.el) return;
+                    const on = t.key === mode;
+                    t.el.style.background = on ? "#00a884" : "#202c33";
+                    t.el.style.color = on ? "#ffffff" : "#e9edef";
+                    t.el.style.fontWeight = on ? "800" : "700";
+                }});
+                if (vidCtrlBar) vidCtrlBar.style.display = (mode === "video") ? "block" : "none";
+                if (audCtrlBar) audCtrlBar.style.display = (mode === "audio") ? "block" : "none";
+                if (snapBtn) snapBtn.style.display = (mode === "photo" && isLiveCamMode) ? "block" : "none";
+            }}
+
+            function loadSnapshot() {{
+                try {{
+                    const raw = sessionStorage.getItem(stateKey);
+                    if (raw) {{
+                        const p = JSON.parse(raw);
+                        if (p && Array.isArray(p.texts) && Array.isArray(p.strokes)) {{
+                            return {{
+                                texts: p.texts,
+                                strokes: p.strokes,
+                                heals: Array.isArray(p.heals) ? p.heals : []
+                            }};
                         }}
-                    }} catch (e) {{}}
-                    return {{ texts: [], strokes: [], heals: [] }};
-                }}
-
-                const initSnap = loadSnapshot();
-                let textItems = initSnap.texts;
-                let strokes = initSnap.strokes;
-                let healPatches = initSnap.heals;
-                let undoStack = [JSON.stringify({{ texts: textItems, strokes: strokes, heals: healPatches }})];
-
-                let drawTool = "text";
-                let activeColor = txtColEl.value || "#D32F2F";
-                let activeBoxColor = boxColEl.value || "#FFE047";
-                let bgMode = bgModeEl.value || "solid";
-                let textFormat = fontFmtEl.value || "bold";
-
-                let selectedTextIdx = textItems.length > 0 ? textItems.length - 1 : -1;
-                let showAlignGuideNow = false;
-                let cursorVisible = true;
-                let dragOp = null;
-                let dragMovedEnough = false;
-                let currentStroke = null;
-                let pointerStart = null;
-                let pinchStartDist = 0;
-                let pinchStartScale = 1.0;
-                let pinchStartAngle = 0.0;
-                let pinchStartRad = 0.0;
-
-                let singleImg = null;
-                let imgLoaded = false;
-
-                function updateCursorStyle() {{
-                    canvas.style.cursor = (drawTool === "pen" || drawTool === "eraser" || drawTool === "remover") ? "crosshair" : "grab";
-                }}
-
-                function syncToolButtons() {{
-                    toolBtns.forEach(btn => {{
-                        const active = btn.getAttribute("data-tool") === drawTool;
-                        btn.style.background = active ? "#00a884" : "#202c33";
-                        btn.style.borderColor = active ? "#00a884" : "#374852";
-                        btn.style.color = active ? "#ffffff" : "#e9edef";
-                    }});
-                    updateCursorStyle();
-                }}
-
-                function saveStateAndPushUndo() {{
-                    const snapStr = JSON.stringify({{ texts: textItems, strokes: strokes, heals: healPatches }});
-                    try {{ sessionStorage.setItem(stateKey, snapStr); }} catch (e) {{}}
-                    if (undoStack[undoStack.length - 1] !== snapStr) {{
-                        undoStack.push(snapStr);
-                        if (undoStack.length > 50) undoStack.shift();
                     }}
-                }}
+                }} catch (e) {{}}
+                return {{ texts: [], strokes: [], heals: [] }};
+            }}
 
-                function applySnapString(sStr) {{
-                    const obj = JSON.parse(sStr);
-                    textItems = Array.isArray(obj.texts) ? obj.texts : [];
-                    strokes = Array.isArray(obj.strokes) ? obj.strokes : [];
-                    healPatches = Array.isArray(obj.heals) ? obj.heals : [];
-                    selectedTextIdx = textItems.length > 0 ? textItems.length - 1 : -1;
-                    showAlignGuideNow = false;
-                    try {{ sessionStorage.setItem(stateKey, sStr); }} catch (e) {{}}
-                    renderScene();
-                }}
+            const initSnap = loadSnapshot();
+            let textItems = initSnap.texts;
+            let strokes = initSnap.strokes;
+            let healPatches = initSnap.heals;
+            let undoStack = [JSON.stringify({{ texts: textItems, strokes: strokes, heals: healPatches }})];
 
-                function spawnTextSticker() {{
-                    const yOff = Math.min(80.0, 35.0 + textItems.length * 10.0);
-                    textItems.push({{
-                        text: "",
-                        x: 50.0,
-                        y: yOff,
-                        wPct: 36.0,
-                        scale: 1.0,
-                        angle: 0.0,
-                        color: activeColor,
-                        boxColor: activeBoxColor,
-                        bgMode: bgMode,
-                        textFormat: textFormat
+            let drawTool = "text";
+            let activeColor = txtColEl.value || "#D32F2F";
+            let activeBoxColor = boxColEl.value || "#FFE047";
+            let bgMode = bgModeEl.value || "solid";
+            let textFormat = fontFmtEl.value || "bold";
+
+            let selectedTextIdx = textItems.length > 0 ? textItems.length - 1 : -1;
+            let showAlignGuideNow = false;
+            let cursorVisible = true;
+            let dragOp = null;
+            let dragMovedEnough = false;
+            let currentStroke = null;
+            let pointerStart = null;
+            let pinchStartDist = 0;
+            let pinchStartScale = 1.0;
+            let pinchStartAngle = 0.0;
+            let pinchStartRad = 0.0;
+
+            let singleImg = null;
+            let imgLoaded = false;
+
+            function stopLiveCamStream() {{
+                isLiveCamMode = false;
+                if (snapBtn) snapBtn.style.display = "none";
+                if (liveCamLoopId) {{
+                    cancelAnimationFrame(liveCamLoopId);
+                    liveCamLoopId = null;
+                }}
+                if (vidRecorder && vidRecorder.state !== "inactive") {{
+                    try {{ vidRecorder.stop(); }} catch (e) {{}}
+                }}
+                if (mediaStream) {{
+                    mediaStream.getTracks().forEach(t => t.stop());
+                    mediaStream = null;
+                }}
+            }}
+
+            function stopAudioStream() {{
+                if (audRecorder && audRecorder.state !== "inactive") {{
+                    try {{ audRecorder.stop(); }} catch (e) {{}}
+                }}
+                if (audStream) {{
+                    audStream.getTracks().forEach(t => t.stop());
+                    audStream = null;
+                }}
+            }}
+
+            function drawLiveCamFrame() {{
+                if (!isLiveCamMode) return;
+                if (vidEl.readyState >= 2 && vidEl.videoWidth > 0 && vidEl.videoHeight > 0) {{
+                    canvas.width = vidEl.videoWidth;
+                    canvas.height = vidEl.videoHeight;
+                    ctx.drawImage(vidEl, 0, 0, canvas.width, canvas.height);
+                }}
+                liveCamLoopId = requestAnimationFrame(drawLiveCamFrame);
+            }}
+
+            async function startUnifiedLiveCam(withAudioTrack) {{
+                stopLiveCamStream();
+                isLiveCamMode = true;
+                if (snapBtn) snapBtn.style.display = (activeMediaMode === "photo") ? "block" : "none";
+                canvas.width = 960;
+                canvas.height = 640;
+                ctx.fillStyle = "#0b141a";
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = "#e9edef";
+                ctx.font = "bold 20px Arial, sans-serif";
+                ctx.textAlign = "center";
+                ctx.fillText("Camera starting...", canvas.width / 2, canvas.height / 2);
+
+                try {{
+                    mediaStream = await navigator.mediaDevices.getUserMedia({{
+                        video: {{ facingMode: "environment" }},
+                        audio: !!withAudioTrack
                     }});
-                    selectedTextIdx = textItems.length - 1;
-                    showAlignGuideNow = false;
-                    cursorVisible = true;
-                    saveStateAndPushUndo();
-                    renderScene();
-                    try {{ canvas.focus(); }} catch (e) {{}}
+                    vidEl.srcObject = mediaStream;
+                    await vidEl.play();
+                    drawLiveCamFrame();
+                }} catch (err) {{
+                    isLiveCamMode = false;
+                    if (snapBtn) snapBtn.style.display = "none";
+                    ctx.fillStyle = "#0b141a";
+                    ctx.fillRect(0, 0, canvas.width, canvas.height);
+                    ctx.fillStyle = "#ff6b6b";
+                    ctx.font = "bold 18px Arial, sans-serif";
+                    ctx.fillText("Camera error: " + err.message, canvas.width / 2, canvas.height / 2);
                 }}
+            }}
 
-                function applySelectedStyle() {{
-                    if (selectedTextIdx >= 0 && textItems[selectedTextIdx]) {{
-                        const tgt = textItems[selectedTextIdx];
-                        tgt.color = activeColor;
-                        tgt.boxColor = activeBoxColor;
-                        tgt.bgMode = bgMode;
-                        tgt.textFormat = textFormat;
-                        saveStateAndPushUndo();
+            if (modePhotoBtn) {{
+                modePhotoBtn.addEventListener("click", function(e) {{
+                    e.preventDefault();
+                    e.stopPropagation();
+                    stopAudioStream();
+                    setModeTabStyle("photo");
+                    if (!imgLoaded) {{
+                        startUnifiedLiveCam(false);
+                    }} else {{
                         renderScene();
                     }}
-                }}
+                }});
+            }}
 
-                gearBtn.addEventListener("click", function(e) {{
+            if (modeVideoBtn) {{
+                modeVideoBtn.addEventListener("click", function(e) {{
                     e.preventDefault();
                     e.stopPropagation();
-                    menuPanel.style.display = (menuPanel.style.display === "none") ? "block" : "none";
+                    stopAudioStream();
+                    setModeTabStyle("video");
+                    startUnifiedLiveCam(true);
                 }});
+            }}
 
-                doneBtn.addEventListener("click", function(e) {{
+            if (modeAudioBtn) {{
+                modeAudioBtn.addEventListener("click", function(e) {{
                     e.preventDefault();
                     e.stopPropagation();
-                    menuPanel.style.display = "none";
-                    try {{ canvas.focus(); }} catch (err) {{}}
+                    stopLiveCamStream();
+                    setModeTabStyle("audio");
+                    canvas.width = 960;
+                    canvas.height = 640;
+                    ctx.fillStyle = "#0b141a";
+                    ctx.fillRect(0, 0, canvas.width, canvas.height);
+                    ctx.fillStyle = "#e9edef";
+                    ctx.font = "bold 22px Arial, sans-serif";
+                    ctx.textAlign = "center";
+                    ctx.fillText("Voice / Audio Recorder", canvas.width / 2, canvas.height / 2 - 20);
                 }});
+            }}
 
-                toolBtns.forEach(btn => {{
-                    btn.addEventListener("click", function(e) {{
-                        e.preventDefault();
-                        e.stopPropagation();
-                        const nextTool = btn.getAttribute("data-tool");
-                        drawTool = nextTool;
-                        syncToolButtons();
-                        if (nextTool === "text") {{
-                            spawnTextSticker();
+            if (vidRecBtn) {{
+                vidRecBtn.addEventListener("click", function(e) {{
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (!mediaStream) return;
+                    vidChunks = [];
+                    const opts = MediaRecorder.isTypeSupported("video/webm;codecs=vp8,opus") ? {{ mimeType: "video/webm;codecs=vp8,opus" }} : {{}};
+                    vidRecorder = new MediaRecorder(mediaStream, opts);
+                    vidRecorder.ondataavailable = ev => {{ if (ev.data && ev.data.size > 0) vidChunks.push(ev.data); }};
+                    vidRecorder.onstop = () => {{
+                        const blob = new Blob(vidChunks, {{ type: "video/webm" }});
+                        const url = URL.createObjectURL(blob);
+                        if (vidDlLink) {{
+                            vidDlLink.href = url;
+                            vidDlLink.download = "Order_{order_no}_{sub_no}_video.webm";
+                            vidDlLink.style.display = "inline-block";
                         }}
-                    }});
+                        if (vidInfo) vidInfo.innerText = "Video recorded! Download karke order mein attach kar sakte hain.";
+                    }};
+                    vidRecorder.start();
+                    vidRecBtn.disabled = true;
+                    if (vidStopBtn) vidStopBtn.disabled = false;
+                    if (vidInfo) vidInfo.innerText = "Recording live video...";
                 }});
+            }}
 
-                undoBtn.addEventListener("click", function(e) {{
+            if (vidStopBtn) {{
+                vidStopBtn.addEventListener("click", function(e) {{
                     e.preventDefault();
                     e.stopPropagation();
-                    if (undoStack.length > 1) {{
-                        undoStack.pop();
-                        applySnapString(undoStack[undoStack.length - 1]);
+                    if (vidRecorder && vidRecorder.state !== "inactive") vidRecorder.stop();
+                    if (vidRecBtn) vidRecBtn.disabled = false;
+                    vidStopBtn.disabled = true;
+                }});
+            }}
+
+            if (audRecBtn) {{
+                audRecBtn.addEventListener("click", async function(e) {{
+                    e.preventDefault();
+                    e.stopPropagation();
+                    try {{
+                        stopAudioStream();
+                        audStream = await navigator.mediaDevices.getUserMedia({{ audio: true, video: false }});
+                        audChunks = [];
+                        audRecorder = new MediaRecorder(audStream);
+                        audRecorder.ondataavailable = ev => {{ if (ev.data && ev.data.size > 0) audChunks.push(ev.data); }};
+                        audRecorder.onstop = () => {{
+                            const blob = new Blob(audChunks, {{ type: "audio/webm" }});
+                            const url = URL.createObjectURL(blob);
+                            if (audPlayer) {{
+                                audPlayer.src = url;
+                                audPlayer.style.display = "inline-block";
+                            }}
+                            if (audDlLink) {{
+                                audDlLink.href = url;
+                                audDlLink.download = "Order_{order_no}_{sub_no}_voice.webm";
+                                audDlLink.style.display = "inline-block";
+                            }}
+                            if (audInfo) audInfo.innerText = "Voice note ready!";
+                        }};
+                        audRecorder.start();
+                        audRecBtn.disabled = true;
+                        if (audStopBtn) audStopBtn.disabled = false;
+                        if (audInfo) audInfo.innerText = "Recording voice note...";
+                    }} catch (err) {{
+                        if (audInfo) audInfo.innerText = "Mic error: " + err.message;
                     }}
                 }});
+            }}
 
-                clearBtn.addEventListener("click", function(e) {{
+            if (audStopBtn) {{
+                audStopBtn.addEventListener("click", function(e) {{
                     e.preventDefault();
                     e.stopPropagation();
-                    textItems = [];
-                    strokes = [];
-                    healPatches = [];
-                    selectedTextIdx = -1;
-                    showAlignGuideNow = false;
+                    if (audRecorder && audRecorder.state !== "inactive") audRecorder.stop();
+                    if (audStream) {{
+                        audStream.getTracks().forEach(t => t.stop());
+                        audStream = null;
+                    }}
+                    if (audRecBtn) audRecBtn.disabled = false;
+                    audStopBtn.disabled = true;
+                }});
+            }}
+
+            if (snapBtn) {{
+                snapBtn.addEventListener("click", function(e) {{
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (!isLiveCamMode || vidEl.videoWidth === 0) return;
+                    const snapCanvas = document.createElement("canvas");
+                    snapCanvas.width = vidEl.videoWidth;
+                    snapCanvas.height = vidEl.videoHeight;
+                    snapCanvas.getContext("2d").drawImage(vidEl, 0, 0, snapCanvas.width, snapCanvas.height);
+                    const dataUrl = snapCanvas.toDataURL("image/jpeg", 0.9);
+                    stopLiveCamStream();
+                    singleImg = new Image();
+                    singleImg.onload = () => {{
+                        imgLoaded = true;
+                        textItems = [];
+                        strokes = [];
+                        healPatches = [];
+                        selectedTextIdx = -1;
+                        saveStateAndPushUndo();
+                        renderScene();
+                    }};
+                    singleImg.src = dataUrl;
+                }});
+            }}
+
+            function updateCursorStyle() {{
+                canvas.style.cursor = (drawTool === "pen" || drawTool === "eraser" || drawTool === "remover") ? "crosshair" : "grab";
+            }}
+
+            function syncToolButtons() {{
+                toolBtns.forEach(btn => {{
+                    const active = btn.getAttribute("data-tool") === drawTool;
+                    btn.style.background = active ? "#00a884" : "#202c33";
+                    btn.style.borderColor = active ? "#00a884" : "#374852";
+                    btn.style.color = active ? "#ffffff" : "#e9edef";
+                }});
+                updateCursorStyle();
+            }}
+
+            function saveStateAndPushUndo() {{
+                const snapStr = JSON.stringify({{ texts: textItems, strokes: strokes, heals: healPatches }});
+                try {{ sessionStorage.setItem(stateKey, snapStr); }} catch (e) {{}}
+                if (undoStack[undoStack.length - 1] !== snapStr) {{
+                    undoStack.push(snapStr);
+                    if (undoStack.length > 50) undoStack.shift();
+                }}
+            }}
+
+            function applySnapString(sStr) {{
+                const obj = JSON.parse(sStr);
+                textItems = Array.isArray(obj.texts) ? obj.texts : [];
+                strokes = Array.isArray(obj.strokes) ? obj.strokes : [];
+                healPatches = Array.isArray(obj.heals) ? obj.heals : [];
+                selectedTextIdx = textItems.length > 0 ? textItems.length - 1 : -1;
+                showAlignGuideNow = false;
+                try {{ sessionStorage.setItem(stateKey, sStr); }} catch (e) {{}}
+                renderScene();
+            }}
+
+            function spawnTextSticker() {{
+                const yOff = Math.min(80.0, 35.0 + textItems.length * 10.0);
+                textItems.push({{
+                    text: "",
+                    x: 50.0,
+                    y: yOff,
+                    wPct: 36.0,
+                    scale: 1.0,
+                    angle: 0.0,
+                    color: activeColor,
+                    boxColor: activeBoxColor,
+                    bgMode: bgMode,
+                    textFormat: textFormat
+                }});
+                selectedTextIdx = textItems.length - 1;
+                showAlignGuideNow = false;
+                cursorVisible = true;
+                saveStateAndPushUndo();
+                renderScene();
+                try {{ canvas.focus(); }} catch (e) {{}}
+            }}
+
+            function applySelectedStyle() {{
+                if (selectedTextIdx >= 0 && textItems[selectedTextIdx]) {{
+                    const tgt = textItems[selectedTextIdx];
+                    tgt.color = activeColor;
+                    tgt.boxColor = activeBoxColor;
+                    tgt.bgMode = bgMode;
+                    tgt.textFormat = textFormat;
                     saveStateAndPushUndo();
                     renderScene();
-                }});
-
-                txtColEl.addEventListener("input", function() {{
-                    activeColor = txtColEl.value;
-                    applySelectedStyle();
-                }});
-                boxColEl.addEventListener("input", function() {{
-                    activeBoxColor = boxColEl.value;
-                    applySelectedStyle();
-                }});
-                bgModeEl.addEventListener("change", function() {{
-                    bgMode = bgModeEl.value;
-                    applySelectedStyle();
-                }});
-                fontFmtEl.addEventListener("change", function() {{
-                    textFormat = fontFmtEl.value;
-                    applySelectedStyle();
-                }});
-
-                function buildFontStr(fSize, fFmt) {{
-                    const isItalic = (fFmt === "italic" || fFmt === "bold_italic");
-                    const isBold = (fFmt === "bold" || fFmt === "bold_italic" || fFmt === "underline");
-                    return `${{isItalic ? "italic " : ""}}${{isBold ? "bold " : ""}}${{fSize}}px Arial, Helvetica, sans-serif`;
                 }}
+            }}
 
-                // Automatic brush radius scaled to photo resolution (no slider)
-                function getAutoRemoverRadius(w, h) {{
-                    return Math.max(12, Math.round(Math.min(w, h) * 0.026));
+            gearBtn.addEventListener("click", function(e) {{
+                e.preventDefault();
+                e.stopPropagation();
+                menuPanel.style.display = (menuPanel.style.display === "none") ? "block" : "none";
+            }});
+
+            doneBtn.addEventListener("click", function(e) {{
+                e.preventDefault();
+                e.stopPropagation();
+                menuPanel.style.display = "none";
+                try {{ canvas.focus(); }} catch (err) {{}}
+            }});
+
+            toolBtns.forEach(btn => {{
+                btn.addEventListener("click", function(e) {{
+                    e.preventDefault();
+                    e.stopPropagation();
+                    stopLiveCamStream();
+                    stopAudioStream();
+                    setModeTabStyle("photo");
+                    const nextTool = btn.getAttribute("data-tool");
+                    drawTool = nextTool;
+                    syncToolButtons();
+                    if (nextTool === "text") {{
+                        spawnTextSticker();
+                    }}
+                }});
+            }});
+
+            undoBtn.addEventListener("click", function(e) {{
+                e.preventDefault();
+                e.stopPropagation();
+                stopLiveCamStream();
+                stopAudioStream();
+                setModeTabStyle("photo");
+                if (undoStack.length > 1) {{
+                    undoStack.pop();
+                    applySnapString(undoStack[undoStack.length - 1]);
                 }}
+            }});
 
-                function sampleSurroundingPatch(srcCtx, px, py, rad) {{
-                    const w = workCanvas.width;
-                    const h = workCanvas.height;
-                    const sampleRadius = Math.max(rad * 2.2, 24);
-                    const candidates = [
-                        {{ sx: px - sampleRadius, sy: py }},
-                        {{ sx: px + sampleRadius, sy: py }},
-                        {{ sx: px, sy: py - sampleRadius }},
-                        {{ sx: px, sy: py + sampleRadius }},
-                        {{ sx: px - sampleRadius * 0.8, sy: py - sampleRadius * 0.8 }},
-                        {{ sx: px + sampleRadius * 0.8, sy: py + sampleRadius * 0.8 }}
-                    ];
-                    let best = null;
-                    let bestScore = Infinity;
-                    for (const c of candidates) {{
-                        const cx = Math.max(rad + 2, Math.min(w - rad - 2, c.sx));
-                        const cy = Math.max(rad + 2, Math.min(h - rad - 2, c.sy));
-                        const x0 = Math.max(0, Math.floor(cx - rad));
-                        const y0 = Math.max(0, Math.floor(cy - rad));
-                        const pw = Math.min(w - x0, Math.ceil(rad * 2));
-                        const ph = Math.min(h - y0, Math.ceil(rad * 2));
-                        if (pw < 4 || ph < 4) continue;
-                        const data = srcCtx.getImageData(x0, y0, pw, ph).data;
-                        let sum = 0, sumSq = 0, count = 0;
-                        for (let i = 0; i < data.length; i += 16) {{
-                            const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-                            sum += lum;
-                            sumSq += lum * lum;
-                            count += 1;
-                        }}
-                        const mean = sum / Math.max(1, count);
-                        const variance = Math.max(0, sumSq / Math.max(1, count) - mean * mean);
-                        if (variance < bestScore) {{
-                            bestScore = variance;
-                            best = {{ x0, y0, pw, ph }};
+            clearBtn.addEventListener("click", function(e) {{
+                e.preventDefault();
+                e.stopPropagation();
+                stopLiveCamStream();
+                stopAudioStream();
+                setModeTabStyle("photo");
+                textItems = [];
+                strokes = [];
+                healPatches = [];
+                selectedTextIdx = -1;
+                showAlignGuideNow = false;
+                saveStateAndPushUndo();
+                renderScene();
+            }});
+
+            txtColEl.addEventListener("input", function() {{
+                activeColor = txtColEl.value;
+                applySelectedStyle();
+            }});
+            boxColEl.addEventListener("input", function() {{
+                activeBoxColor = boxColEl.value;
+                applySelectedStyle();
+            }});
+            bgModeEl.addEventListener("change", function() {{
+                bgMode = bgModeEl.value;
+                applySelectedStyle();
+            }});
+            fontFmtEl.addEventListener("change", function() {{
+                textFormat = fontFmtEl.value;
+                applySelectedStyle();
+            }});
+
+            function buildFontStr(fSize, fFmt) {{
+                const isItalic = (fFmt === "italic" || fFmt === "bold_italic");
+                const isBold = (fFmt === "bold" || fFmt === "bold_italic" || fFmt === "underline");
+                return `${{isItalic ? "italic " : ""}}${{isBold ? "bold " : ""}}${{fSize}}px Arial, Helvetica, sans-serif`;
+            }}
+
+            function getAutoRemoverRadius(w, h) {{
+                return Math.max(12, Math.round(Math.min(w, h) * 0.026));
+            }}
+
+            function sampleSurroundingPatch(srcCtx, px, py, rad) {{
+                const w = workCanvas.width;
+                const h = workCanvas.height;
+                const sampleRadius = Math.max(rad * 2.2, 24);
+                const candidates = [
+                    {{ sx: px - sampleRadius, sy: py }},
+                    {{ sx: px + sampleRadius, sy: py }},
+                    {{ sx: px, sy: py - sampleRadius }},
+                    {{ sx: px, sy: py + sampleRadius }},
+                    {{ sx: px - sampleRadius * 0.8, sy: py - sampleRadius * 0.8 }},
+                    {{ sx: px + sampleRadius * 0.8, sy: py + sampleRadius * 0.8 }}
+                ];
+                let best = null;
+                let bestScore = Infinity;
+                for (const c of candidates) {{
+                    const cx = Math.max(rad + 2, Math.min(w - rad - 2, c.sx));
+                    const cy = Math.max(rad + 2, Math.min(h - rad - 2, c.sy));
+                    const x0 = Math.max(0, Math.floor(cx - rad));
+                    const y0 = Math.max(0, Math.floor(cy - rad));
+                    const pw = Math.min(w - x0, Math.ceil(rad * 2));
+                    const ph = Math.min(h - y0, Math.ceil(rad * 2));
+                    if (pw < 4 || ph < 4) continue;
+                    const data = srcCtx.getImageData(x0, y0, pw, ph).data;
+                    let sum = 0, sumSq = 0, count = 0;
+                    for (let i = 0; i < data.length; i += 16) {{
+                        const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+                        sum += lum;
+                        sumSq += lum * lum;
+                        count += 1;
+                    }}
+                    const mean = sum / Math.max(1, count);
+                    const variance = Math.max(0, sumSq / Math.max(1, count) - mean * mean);
+                    if (variance < bestScore) {{
+                        bestScore = variance;
+                        best = {{ x0, y0, pw, ph }};
+                    }}
+                }}
+                return best;
+            }}
+
+            function applyObjectRemoverAt(nx, ny) {{
+                if (!imgLoaded) return;
+                const w = workCanvas.width;
+                const h = workCanvas.height;
+                const px = nx * w;
+                const py = ny * h;
+                const rad = getAutoRemoverRadius(w, h);
+                workCtx.clearRect(0, 0, w, h);
+                workCtx.drawImage(singleImg, 0, 0, w, h);
+                for (const hp of healPatches) {{
+                    workCtx.save();
+                    workCtx.beginPath();
+                    workCtx.arc(hp.x * w, hp.y * h, hp.r * Math.min(w, h), 0, Math.PI * 2);
+                    workCtx.clip();
+                    workCtx.drawImage(
+                        workCanvas,
+                        hp.sx * w, hp.sy * h, hp.sw * w, hp.sh * h,
+                        (hp.x - hp.r) * w, (hp.y - hp.r) * h, hp.r * 2 * w, hp.r * 2 * h
+                    );
+                    workCtx.restore();
+                }}
+                const patch = sampleSurroundingPatch(workCtx, px, py, rad);
+                if (!patch) return;
+                healPatches.push({{
+                    x: nx, y: ny,
+                    r: rad / Math.min(w, h),
+                    sx: patch.x0 / w, sy: patch.y0 / h,
+                    sw: patch.pw / w, sh: patch.ph / h
+                }});
+            }}
+
+            function wrapLinesToWidth(ctx2d, text, maxWidthPx, fSize, fFmt) {{
+                const paragraphs = String(text ?? "").split("\\n");
+                const lines = [];
+                ctx2d.font = buildFontStr(fSize, fFmt);
+                for (const para of paragraphs) {{
+                    const words = para.split(/\\s+/).filter(Boolean);
+                    if (words.length === 0) {{
+                        lines.push("");
+                        continue;
+                    }}
+                    let curLine = words[0];
+                    for (let i = 1; i < words.length; i++) {{
+                        const testLine = curLine + " " + words[i];
+                        if (ctx2d.measureText(testLine).width <= maxWidthPx) {{
+                            curLine = testLine;
+                        }} else {{
+                            lines.push(curLine);
+                            curLine = words[i];
                         }}
                     }}
-                    return best;
-                }}
-
-                function applyObjectRemoverAt(nx, ny) {{
-                    if (!imgLoaded) return;
-                    const w = workCanvas.width;
-                    const h = workCanvas.height;
-                    const px = nx * w;
-                    const py = ny * h;
-                    const rad = getAutoRemoverRadius(w, h);
-                    workCtx.clearRect(0, 0, w, h);
-                    workCtx.drawImage(singleImg, 0, 0, w, h);
-                    for (const hp of healPatches) {{
-                        workCtx.save();
-                        workCtx.beginPath();
-                        workCtx.arc(hp.x * w, hp.y * h, hp.r * Math.min(w, h), 0, Math.PI * 2);
-                        workCtx.clip();
-                        workCtx.drawImage(
-                            workCanvas,
-                            hp.sx * w, hp.sy * h, hp.sw * w, hp.sh * h,
-                            (hp.x - hp.r) * w, (hp.y - hp.r) * h, hp.r * 2 * w, hp.r * 2 * h
-                        );
-                        workCtx.restore();
+                    while (ctx2d.measureText(curLine).width > maxWidthPx && curLine.length > 1) {{
+                        let cut = curLine.length - 1;
+                        while (cut > 1 && ctx2d.measureText(curLine.slice(0, cut)).width > maxWidthPx) {{
+                            cut -= 1;
+                        }}
+                        lines.push(curLine.slice(0, cut));
+                        curLine = curLine.slice(cut);
                     }}
-                    const patch = sampleSurroundingPatch(workCtx, px, py, rad);
-                    if (!patch) return;
-                    healPatches.push({{
-                        x: nx, y: ny,
-                        r: rad / Math.min(w, h),
-                        sx: patch.x0 / w, sy: patch.y0 / h,
-                        sw: patch.pw / w, sh: patch.ph / h
-                    }});
+                    lines.push(curLine);
                 }}
+                return lines.length > 0 ? lines : [""];
+            }}
 
-                function wrapLinesToWidth(ctx2d, text, maxWidthPx, fSize, fFmt) {{
-                    const paragraphs = String(text ?? "").split("\\n");
-                    const lines = [];
-                    ctx2d.font = buildFontStr(fSize, fFmt);
-                    for (const para of paragraphs) {{
-                        const words = para.split(/\\s+/).filter(Boolean);
-                        if (words.length === 0) {{
-                            lines.push("");
-                            continue;
-                        }}
-                        let curLine = words[0];
-                        for (let i = 1; i < words.length; i++) {{
-                            const testLine = curLine + " " + words[i];
-                            if (ctx2d.measureText(testLine).width <= maxWidthPx) {{
-                                curLine = testLine;
-                            }} else {{
-                                lines.push(curLine);
-                                curLine = words[i];
-                            }}
-                        }}
-                        while (ctx2d.measureText(curLine).width > maxWidthPx && curLine.length > 1) {{
-                            let cut = curLine.length - 1;
-                            while (cut > 1 && ctx2d.measureText(curLine.slice(0, cut)).width > maxWidthPx) {{
-                                cut -= 1;
-                            }}
-                            lines.push(curLine.slice(0, cut));
-                            curLine = curLine.slice(cut);
-                        }}
-                        lines.push(curLine);
-                    }}
-                    return lines.length > 0 ? lines : [""];
+            function computeStickerLayout(it) {{
+                const baseFont = Math.max(18, Math.round(Math.min(canvas.width, canvas.height) * 0.045));
+                const fontSize = Math.max(12, Math.round(baseFont * (it.scale || 1.0)));
+                const fFmt = it.textFormat || textFormat;
+                ctx.save();
+                ctx.font = buildFontStr(fontSize, fFmt);
+                const minBoxW = Math.max(110, fontSize * 3.6);
+                const maxBoxW = canvas.width * 0.86;
+                const desiredW = Math.max(minBoxW, Math.min(maxBoxW, ((it.wPct || 36.0) / 100.0) * canvas.width));
+                const rawLines = wrapLinesToWidth(ctx, it.text, Math.max(40, desiredW - fontSize * 1.4), fontSize, fFmt);
+                let widestLine = 0;
+                for (const ln of rawLines) {{
+                    widestLine = Math.max(widestLine, ctx.measureText(ln).width);
                 }}
+                const boxW = Math.max(minBoxW, Math.min(maxBoxW, Math.max(desiredW * 0.55, widestLine + fontSize * 1.6)));
+                const lineH = Math.round(fontSize * 1.25);
+                const padV = Math.max(8, Math.round(fontSize * 0.35));
+                const boxH = Math.max(Math.round(fontSize * 1.65), rawLines.length * lineH + padV * 2);
+                ctx.restore();
 
-                function computeStickerLayout(it) {{
-                    const baseFont = Math.max(18, Math.round(Math.min(canvas.width, canvas.height) * 0.045));
-                    const fontSize = Math.max(12, Math.round(baseFont * (it.scale || 1.0)));
-                    const fFmt = it.textFormat || textFormat;
+                const cx = ((it.x || 50.0) / 100.0) * canvas.width;
+                const cy = ((it.y || 75.0) / 100.0) * canvas.height;
+                const angleRad = ((it.angle || 0.0) * Math.PI) / 180.0;
+
+                const lx = cx + (-boxW / 2 + 8) * Math.cos(angleRad);
+                const ly = cy + (-boxW / 2 + 8) * Math.sin(angleRad);
+                const rxLocal = boxW / 2 - 10;
+                const ryLocal = -boxH / 2 + 10;
+                const rx = cx + rxLocal * Math.cos(angleRad) - ryLocal * Math.sin(angleRad);
+                const ry = cy + rxLocal * Math.sin(angleRad) + ryLocal * Math.cos(angleRad);
+                const dxLocal = -boxW / 2 + 10;
+                const dyLocal = -boxH / 2 + 10;
+                const delX = cx + dxLocal * Math.cos(angleRad) - dyLocal * Math.sin(angleRad);
+                const delY = cy + dxLocal * Math.sin(angleRad) + dyLocal * Math.cos(angleRad);
+
+                return {{
+                    cx, cy, boxW, boxH, fontSize, lineH, rawLines, angleRad, fFmt,
+                    leftHandle: {{ x: lx, y: ly }},
+                    rightHandle: {{ x: rx, y: ry }},
+                    delHandle: {{ x: delX, y: delY }}
+                }};
+            }}
+
+            function drawSticker(it, showHandles) {{
+                const lay = computeStickerLayout(it);
+                const mBg = it.bgMode || bgMode || "solid";
+                const bCol = it.boxColor || "#FFE047";
+                const tCol = it.color || "#D32F2F";
+
+                if (showHandles && drawTool === "text" && showAlignGuideNow && Math.abs(it.angle || 0) === 0) {{
                     ctx.save();
-                    ctx.font = buildFontStr(fontSize, fFmt);
-                    const minBoxW = Math.max(110, fontSize * 3.6);
-                    const maxBoxW = canvas.width * 0.86;
-                    const desiredW = Math.max(minBoxW, Math.min(maxBoxW, ((it.wPct || 36.0) / 100.0) * canvas.width));
-                    const rawLines = wrapLinesToWidth(ctx, it.text, Math.max(40, desiredW - fontSize * 1.4), fontSize, fFmt);
-                    let widestLine = 0;
-                    for (const ln of rawLines) {{
-                        widestLine = Math.max(widestLine, ctx.measureText(ln).width);
-                    }}
-                    const boxW = Math.max(minBoxW, Math.min(maxBoxW, Math.max(desiredW * 0.55, widestLine + fontSize * 1.6)));
-                    const lineH = Math.round(fontSize * 1.25);
-                    const padV = Math.max(8, Math.round(fontSize * 0.35));
-                    const boxH = Math.max(Math.round(fontSize * 1.65), rawLines.length * lineH + padV * 2);
+                    ctx.strokeStyle = "#00e5ff";
+                    ctx.lineWidth = 2;
+                    ctx.setLineDash([7, 5]);
+                    ctx.beginPath();
+                    ctx.moveTo(0, lay.cy);
+                    ctx.lineTo(canvas.width, lay.cy);
+                    ctx.stroke();
                     ctx.restore();
-
-                    const cx = ((it.x || 50.0) / 100.0) * canvas.width;
-                    const cy = ((it.y || 75.0) / 100.0) * canvas.height;
-                    const angleRad = ((it.angle || 0.0) * Math.PI) / 180.0;
-
-                    const lx = cx + (-boxW / 2 + 8) * Math.cos(angleRad);
-                    const ly = cy + (-boxW / 2 + 8) * Math.sin(angleRad);
-                    const rxLocal = boxW / 2 - 10;
-                    const ryLocal = -boxH / 2 + 10;
-                    const rx = cx + rxLocal * Math.cos(angleRad) - ryLocal * Math.sin(angleRad);
-                    const ry = cy + rxLocal * Math.sin(angleRad) + ryLocal * Math.cos(angleRad);
-                    const dxLocal = -boxW / 2 + 10;
-                    const dyLocal = -boxH / 2 + 10;
-                    const delX = cx + dxLocal * Math.cos(angleRad) - dyLocal * Math.sin(angleRad);
-                    const delY = cy + dxLocal * Math.sin(angleRad) + dyLocal * Math.cos(angleRad);
-
-                    return {{
-                        cx, cy, boxW, boxH, fontSize, lineH, rawLines, angleRad, fFmt,
-                        leftHandle: {{ x: lx, y: ly }},
-                        rightHandle: {{ x: rx, y: ry }},
-                        delHandle: {{ x: delX, y: delY }}
-                    }};
                 }}
 
-                function drawSticker(it, showHandles) {{
-                    const lay = computeStickerLayout(it);
-                    const mBg = it.bgMode || bgMode || "solid";
-                    const bCol = it.boxColor || "#FFE047";
-                    const tCol = it.color || "#D32F2F";
+                ctx.save();
+                ctx.translate(lay.cx, lay.cy);
+                ctx.rotate(lay.angleRad);
 
-                    if (showHandles && drawTool === "text" && showAlignGuideNow && Math.abs(it.angle || 0) === 0) {{
-                        ctx.save();
-                        ctx.strokeStyle = "#00e5ff";
-                        ctx.lineWidth = 2;
-                        ctx.setLineDash([7, 5]);
-                        ctx.beginPath();
-                        ctx.moveTo(0, lay.cy);
-                        ctx.lineTo(canvas.width, lay.cy);
-                        ctx.stroke();
-                        ctx.restore();
-                    }}
-
+                if (mBg === "solid") {{
+                    ctx.fillStyle = bCol;
+                    ctx.beginPath();
+                    if (ctx.roundRect) ctx.roundRect(-lay.boxW / 2, -lay.boxH / 2, lay.boxW, lay.boxH, 8);
+                    else ctx.rect(-lay.boxW / 2, -lay.boxH / 2, lay.boxW, lay.boxH);
+                    ctx.fill();
+                }} else if (mBg === "semi") {{
                     ctx.save();
-                    ctx.translate(lay.cx, lay.cy);
-                    ctx.rotate(lay.angleRad);
-
-                    if (mBg === "solid") {{
-                        ctx.fillStyle = bCol;
-                        ctx.beginPath();
-                        if (ctx.roundRect) ctx.roundRect(-lay.boxW / 2, -lay.boxH / 2, lay.boxW, lay.boxH, 8);
-                        else ctx.rect(-lay.boxW / 2, -lay.boxH / 2, lay.boxW, lay.boxH);
-                        ctx.fill();
-                    }} else if (mBg === "semi") {{
-                        ctx.save();
-                        ctx.globalAlpha = 0.65;
-                        ctx.fillStyle = bCol;
-                        ctx.beginPath();
-                        if (ctx.roundRect) ctx.roundRect(-lay.boxW / 2, -lay.boxH / 2, lay.boxW, lay.boxH, 8);
-                        else ctx.rect(-lay.boxW / 2, -lay.boxH / 2, lay.boxW, lay.boxH);
-                        ctx.fill();
-                        ctx.restore();
-                    }} else if (mBg === "outline") {{
-                        ctx.strokeStyle = bCol;
-                        ctx.lineWidth = 3;
-                        ctx.beginPath();
-                        if (ctx.roundRect) ctx.roundRect(-lay.boxW / 2, -lay.boxH / 2, lay.boxW, lay.boxH, 8);
-                        else ctx.rect(-lay.boxW / 2, -lay.boxH / 2, lay.boxW, lay.boxH);
-                        ctx.stroke();
-                    }}
-
-                    if (showHandles) {{
-                        ctx.strokeStyle = "#00a884";
-                        ctx.lineWidth = 2.5;
-                        ctx.beginPath();
-                        if (ctx.roundRect) ctx.roundRect(-lay.boxW / 2, -lay.boxH / 2, lay.boxW, lay.boxH, 8);
-                        else ctx.rect(-lay.boxW / 2, -lay.boxH / 2, lay.boxW, lay.boxH);
-                        ctx.stroke();
-                    }}
-
-                    ctx.font = buildFontStr(lay.fontSize, lay.fFmt);
-                    ctx.textAlign = "center";
-                    ctx.textBaseline = "middle";
-                    ctx.fillStyle = tCol;
-
-                    const totalTextH = lay.rawLines.length * lay.lineH;
-                    const startY = -totalTextH / 2 + lay.lineH / 2;
-                    for (let i = 0; i < lay.rawLines.length; i++) {{
-                        const lnText = lay.rawLines[i];
-                        const isLastLine = (i === lay.rawLines.length - 1);
-                        const curY = startY + i * lay.lineH;
-                        ctx.fillText(lnText, 0, curY);
-
-                        if (lay.fFmt === "underline" && lnText.length > 0) {{
-                            const lnW = ctx.measureText(lnText).width;
-                            ctx.save();
-                            ctx.strokeStyle = tCol;
-                            ctx.lineWidth = Math.max(2, Math.round(lay.fontSize * 0.08));
-                            ctx.beginPath();
-                            ctx.moveTo(-lnW / 2, curY + lay.fontSize * 0.45);
-                            ctx.lineTo(lnW / 2, curY + lay.fontSize * 0.45);
-                            ctx.stroke();
-                            ctx.restore();
-                        }}
-
-                        if (showHandles && drawTool === "text" && isLastLine && cursorVisible) {{
-                            const lnW = ctx.measureText(lnText).width;
-                            const curX = Math.min(lay.boxW / 2 - 18, lnW / 2 + 4);
-                            ctx.save();
-                            ctx.strokeStyle = tCol;
-                            ctx.lineWidth = Math.max(2, Math.round(lay.fontSize * 0.08));
-                            ctx.beginPath();
-                            ctx.moveTo(curX, curY - lay.fontSize * 0.52);
-                            ctx.lineTo(curX, curY + lay.fontSize * 0.52);
-                            ctx.stroke();
-                            ctx.restore();
-                        }}
-                    }}
-
-                    if (showHandles) {{
-                        const pillW = Math.max(6, Math.round(lay.boxH * 0.14));
-                        const pillH = Math.max(18, Math.round(lay.boxH * 0.54));
-                        ctx.fillStyle = "#18c4d8";
-                        ctx.beginPath();
-                        if (ctx.roundRect) ctx.roundRect(-lay.boxW / 2 + 4, -pillH / 2, pillW, pillH, pillW / 2);
-                        else ctx.rect(-lay.boxW / 2 + 4, -pillH / 2, pillW, pillH);
-                        ctx.fill();
-
-                        const dRad = Math.max(11, Math.round(Math.min(canvas.width, canvas.height) * 0.021));
-                        const dx = -lay.boxW / 2 + 10;
-                        const dy = -lay.boxH / 2 + 10;
-                        ctx.fillStyle = "rgba(211, 47, 47, 0.92)";
-                        ctx.beginPath();
-                        ctx.arc(dx, dy, dRad, 0, Math.PI * 2);
-                        ctx.fill();
-                        ctx.strokeStyle = "#ffffff";
-                        ctx.lineWidth = 2;
-                        ctx.beginPath();
-                        ctx.moveTo(dx - dRad * 0.4, dy - dRad * 0.4);
-                        ctx.lineTo(dx + dRad * 0.4, dy + dRad * 0.4);
-                        ctx.moveTo(dx + dRad * 0.4, dy - dRad * 0.4);
-                        ctx.lineTo(dx - dRad * 0.4, dy + dRad * 0.4);
-                        ctx.stroke();
-
-                        const hRad = Math.max(12, Math.round(Math.min(canvas.width, canvas.height) * 0.024));
-                        const hx = lay.boxW / 2 - 10;
-                        const hy = -lay.boxH / 2 + 10;
-                        ctx.fillStyle = "rgba(80, 86, 92, 0.88)";
-                        ctx.beginPath();
-                        ctx.arc(hx, hy, hRad, 0, Math.PI * 2);
-                        ctx.fill();
-                        ctx.strokeStyle = "#ffffff";
-                        ctx.lineWidth = 2;
-                        ctx.beginPath();
-                        ctx.moveTo(hx - hRad * 0.42, hy + hRad * 0.42);
-                        ctx.lineTo(hx + hRad * 0.42, hy - hRad * 0.42);
-                        ctx.stroke();
-                    }}
-
+                    ctx.globalAlpha = 0.65;
+                    ctx.fillStyle = bCol;
+                    ctx.beginPath();
+                    if (ctx.roundRect) ctx.roundRect(-lay.boxW / 2, -lay.boxH / 2, lay.boxW, lay.boxH, 8);
+                    else ctx.rect(-lay.boxW / 2, -lay.boxH / 2, lay.boxW, lay.boxH);
+                    ctx.fill();
                     ctx.restore();
-                    return lay;
+                }} else if (mBg === "outline") {{
+                    ctx.strokeStyle = bCol;
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    if (ctx.roundRect) ctx.roundRect(-lay.boxW / 2, -lay.boxH / 2, lay.boxW, lay.boxH, 8);
+                    else ctx.rect(-lay.boxW / 2, -lay.boxH / 2, lay.boxW, lay.boxH);
+                    ctx.stroke();
                 }}
 
-                function renderScene() {{
-                    if (!imgLoaded || !singleImg || !singleImg.complete || singleImg.naturalWidth === 0) return;
-                    canvas.width = singleImg.naturalWidth;
-                    canvas.height = singleImg.naturalHeight;
-                    workCanvas.width = singleImg.naturalWidth;
-                    workCanvas.height = singleImg.naturalHeight;
+                if (showHandles) {{
+                    ctx.strokeStyle = "#00a884";
+                    ctx.lineWidth = 2.5;
+                    ctx.beginPath();
+                    if (ctx.roundRect) ctx.roundRect(-lay.boxW / 2, -lay.boxH / 2, lay.boxW, lay.boxH, 8);
+                    else ctx.rect(-lay.boxW / 2, -lay.boxH / 2, lay.boxW, lay.boxH);
+                    ctx.stroke();
+                }}
 
-                    ctx.clearRect(0, 0, canvas.width, canvas.height);
-                    ctx.drawImage(singleImg, 0, 0, canvas.width, canvas.height);
+                ctx.font = buildFontStr(lay.fontSize, lay.fFmt);
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillStyle = tCol;
 
-                    for (const hp of healPatches) {{
+                const totalTextH = lay.rawLines.length * lay.lineH;
+                const startY = -totalTextH / 2 + lay.lineH / 2;
+                for (let i = 0; i < lay.rawLines.length; i++) {{
+                    const lnText = lay.rawLines[i];
+                    const isLastLine = (i === lay.rawLines.length - 1);
+                    const curY = startY + i * lay.lineH;
+                    ctx.fillText(lnText, 0, curY);
+
+                    if (lay.fFmt === "underline" && lnText.length > 0) {{
+                        const lnW = ctx.measureText(lnText).width;
                         ctx.save();
+                        ctx.strokeStyle = tCol;
+                        ctx.lineWidth = Math.max(2, Math.round(lay.fontSize * 0.08));
                         ctx.beginPath();
-                        ctx.arc(hp.x * canvas.width, hp.y * canvas.height, hp.r * Math.min(canvas.width, canvas.height), 0, Math.PI * 2);
-                        ctx.clip();
-                        ctx.drawImage(
-                            canvas,
-                            hp.sx * canvas.width, hp.sy * canvas.height, hp.sw * canvas.width, hp.sh * canvas.height,
-                            (hp.x - hp.r) * canvas.width, (hp.y - hp.r) * canvas.height, hp.r * 2 * canvas.width, hp.r * 2 * canvas.height
-                        );
+                        ctx.moveTo(-lnW / 2, curY + lay.fontSize * 0.45);
+                        ctx.lineTo(lnW / 2, curY + lay.fontSize * 0.45);
+                        ctx.stroke();
                         ctx.restore();
                     }}
 
-                    ctx.lineCap = "round";
-                    ctx.lineJoin = "round";
-                    for (const stLine of strokes) {{
-                        if (!stLine.pts || stLine.pts.length < 2) continue;
-                        ctx.strokeStyle = stLine.color || "#FF2E2E";
-                        ctx.lineWidth = Math.max(4, Math.round(Math.min(canvas.width, canvas.height) * 0.009));
+                    if (showHandles && drawTool === "text" && isLastLine && cursorVisible) {{
+                        const lnW = ctx.measureText(lnText).width;
+                        const curX = Math.min(lay.boxW / 2 - 18, lnW / 2 + 4);
+                        ctx.save();
+                        ctx.strokeStyle = tCol;
+                        ctx.lineWidth = Math.max(2, Math.round(lay.fontSize * 0.08));
                         ctx.beginPath();
-                        ctx.moveTo(stLine.pts[0].x * canvas.width, stLine.pts[0].y * canvas.height);
-                        for (let i = 1; i < stLine.pts.length; i++) {{
-                            ctx.lineTo(stLine.pts[i].x * canvas.width, stLine.pts[i].y * canvas.height);
-                        }}
+                        ctx.moveTo(curX, curY - lay.fontSize * 0.52);
+                        ctx.lineTo(curX, curY + lay.fontSize * 0.52);
                         ctx.stroke();
-                    }}
-
-                    for (let i = 0; i < textItems.length; i++) {{
-                        drawSticker(textItems[i], drawTool === "text" && i === selectedTextIdx);
+                        ctx.restore();
                     }}
                 }}
 
+                if (showHandles) {{
+                    const pillW = Math.max(6, Math.round(lay.boxH * 0.14));
+                    const pillH = Math.max(18, Math.round(lay.boxH * 0.54));
+                    ctx.fillStyle = "#18c4d8";
+                    ctx.beginPath();
+                    if (ctx.roundRect) ctx.roundRect(-lay.boxW / 2 + 4, -pillH / 2, pillW, pillH, pillW / 2);
+                    else ctx.rect(-lay.boxW / 2 + 4, -pillH / 2, pillW, pillH);
+                    ctx.fill();
+
+                    const dRad = Math.max(11, Math.round(Math.min(canvas.width, canvas.height) * 0.021));
+                    const dx = -lay.boxW / 2 + 10;
+                    const dy = -lay.boxH / 2 + 10;
+                    ctx.fillStyle = "rgba(211, 47, 47, 0.92)";
+                    ctx.beginPath();
+                    ctx.arc(dx, dy, dRad, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.strokeStyle = "#ffffff";
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.moveTo(dx - dRad * 0.4, dy - dRad * 0.4);
+                    ctx.lineTo(dx + dRad * 0.4, dy + dRad * 0.4);
+                    ctx.moveTo(dx + dRad * 0.4, dy - dRad * 0.4);
+                    ctx.lineTo(dx - dRad * 0.4, dy + dRad * 0.4);
+                    ctx.stroke();
+
+                    const hRad = Math.max(12, Math.round(Math.min(canvas.width, canvas.height) * 0.024));
+                    const hx = lay.boxW / 2 - 10;
+                    const hy = -lay.boxH / 2 + 10;
+                    ctx.fillStyle = "rgba(80, 86, 92, 0.88)";
+                    ctx.beginPath();
+                    ctx.arc(hx, hy, hRad, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.strokeStyle = "#ffffff";
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.moveTo(hx - hRad * 0.42, hy + hRad * 0.42);
+                    ctx.lineTo(hx + hRad * 0.42, hy - hRad * 0.42);
+                    ctx.stroke();
+                }}
+
+                ctx.restore();
+                return lay;
+            }}
+
+            function renderScene() {{
+                if (isLiveCamMode || activeMediaMode !== "photo") return;
+                if (!imgLoaded || !singleImg || !singleImg.complete || singleImg.naturalWidth === 0) return;
+                canvas.width = singleImg.naturalWidth;
+                canvas.height = singleImg.naturalHeight;
+                workCanvas.width = singleImg.naturalWidth;
+                workCanvas.height = singleImg.naturalHeight;
+
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                ctx.drawImage(singleImg, 0, 0, canvas.width, canvas.height);
+
+                for (const hp of healPatches) {{
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.arc(hp.x * canvas.width, hp.y * canvas.height, hp.r * Math.min(canvas.width, canvas.height), 0, Math.PI * 2);
+                    ctx.clip();
+                    ctx.drawImage(
+                        canvas,
+                        hp.sx * canvas.width, hp.sy * canvas.height, hp.sw * canvas.width, hp.sh * canvas.height,
+                        (hp.x - hp.r) * canvas.width, (hp.y - hp.r) * canvas.height, hp.r * 2 * canvas.width, hp.r * 2 * canvas.height
+                    );
+                    ctx.restore();
+                }}
+
+                ctx.lineCap = "round";
+                ctx.lineJoin = "round";
+                for (const stLine of strokes) {{
+                    if (!stLine.pts || stLine.pts.length < 2) continue;
+                    ctx.strokeStyle = stLine.color || "#FF2E2E";
+                    ctx.lineWidth = Math.max(4, Math.round(Math.min(canvas.width, canvas.height) * 0.009));
+                    ctx.beginPath();
+                    ctx.moveTo(stLine.pts[0].x * canvas.width, stLine.pts[0].y * canvas.height);
+                    for (let i = 1; i < stLine.pts.length; i++) {{
+                        ctx.lineTo(stLine.pts[i].x * canvas.width, stLine.pts[i].y * canvas.height);
+                    }}
+                    ctx.stroke();
+                }}
+
+                for (let i = 0; i < textItems.length; i++) {{
+                    drawSticker(textItems[i], drawTool === "text" && i === selectedTextIdx);
+                }}
+            }}
+
+            if (autoStartCam) {{
+                startUnifiedLiveCam(false);
+            }} else if (initB64) {{
                 singleImg = new Image();
                 singleImg.onload = () => {{
                     imgLoaded = true;
                     renderScene();
                 }};
-                singleImg.src = "data:image/jpeg;base64," + singleB64;
+                singleImg.src = "data:image/jpeg;base64," + initB64;
+            }}
 
-                setInterval(() => {{
-                    if (drawTool === "text" && selectedTextIdx >= 0 && textItems[selectedTextIdx]) {{
-                        cursorVisible = !cursorVisible;
-                        renderScene();
-                    }}
-                }}, 550);
+            setInterval(() => {{
+                if (!isLiveCamMode && activeMediaMode === "photo" && drawTool === "text" && selectedTextIdx >= 0 && textItems[selectedTextIdx]) {{
+                    cursorVisible = !cursorVisible;
+                    renderScene();
+                }}
+            }}, 550);
 
-                canvas.addEventListener("keydown", function(e) {{
-                    if (drawTool !== "text") return;
-                    if (selectedTextIdx < 0 || !textItems[selectedTextIdx]) return;
-                    const tgt = textItems[selectedTextIdx];
+            canvas.addEventListener("keydown", function(e) {{
+                if (isLiveCamMode || activeMediaMode !== "photo" || drawTool !== "text") return;
+                if (selectedTextIdx < 0 || !textItems[selectedTextIdx]) return;
+                const tgt = textItems[selectedTextIdx];
 
-                    if (e.key === "Backspace" || e.key === "Delete") {{
-                        e.preventDefault();
-                        e.stopPropagation();
-                        const curStr = String(tgt.text || "");
-                        if (curStr.length > 0) {{
-                            tgt.text = curStr.slice(0, -1);
-                            cursorVisible = true;
-                            saveStateAndPushUndo();
-                            renderScene();
-                        }}
-                        return;
-                    }}
-
-                    if (e.key === "Enter") {{
-                        e.preventDefault();
-                        e.stopPropagation();
-                        tgt.text = String(tgt.text || "") + "\\n";
-                        cursorVisible = true;
-                        saveStateAndPushUndo();
-                        renderScene();
-                        return;
-                    }}
-
-                    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {{
-                        e.preventDefault();
-                        e.stopPropagation();
-                        const nextRaw = String(tgt.text || "") + e.key;
-                        tgt.text = nextRaw;
-                        tgt.color = activeColor;
-                        tgt.boxColor = activeBoxColor;
-                        tgt.bgMode = bgMode;
-                        tgt.textFormat = textFormat;
+                if (e.key === "Backspace" || e.key === "Delete") {{
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const curStr = String(tgt.text || "");
+                    if (curStr.length > 0) {{
+                        tgt.text = curStr.slice(0, -1);
                         cursorVisible = true;
                         saveStateAndPushUndo();
                         renderScene();
                     }}
-                }});
-
-                function toCanvasPt(clientX, clientY) {{
-                    const rect = canvas.getBoundingClientRect();
-                    const scaleX = canvas.width / Math.max(1, rect.width);
-                    const scaleY = canvas.height / Math.max(1, rect.height);
-                    return {{
-                        x: (clientX - rect.left) * scaleX,
-                        y: (clientY - rect.top) * scaleY,
-                        nx: Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width))),
-                        ny: Math.max(0, Math.min(1, (clientY - rect.top) / Math.max(1, rect.height)))
-                    }};
+                    return;
                 }}
 
-                function eraseAtNorm(nx, ny) {{
-                    const rad = 0.045;
-                    const nextStrokes = [];
-                    for (const stLine of strokes) {{
-                        if (!stLine.pts || stLine.pts.length === 0) continue;
-                        let seg = [];
-                        for (const pt of stLine.pts) {{
-                            const d = Math.hypot(pt.x - nx, pt.y - ny);
-                            if (d > rad) {{
-                                seg.push(pt);
-                            }} else {{
-                                if (seg.length >= 2) nextStrokes.push({{ color: stLine.color, pts: seg }});
-                                seg = [];
-                            }}
+                if (e.key === "Enter") {{
+                    e.preventDefault();
+                    e.stopPropagation();
+                    tgt.text = String(tgt.text || "") + "\\n";
+                    cursorVisible = true;
+                    saveStateAndPushUndo();
+                    renderScene();
+                    return;
+                }}
+
+                if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {{
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const nextRaw = String(tgt.text || "") + e.key;
+                    tgt.text = nextRaw;
+                    tgt.color = activeColor;
+                    tgt.boxColor = activeBoxColor;
+                    tgt.bgMode = bgMode;
+                    tgt.textFormat = textFormat;
+                    cursorVisible = true;
+                    saveStateAndPushUndo();
+                    renderScene();
+                }}
+            }});
+
+            function toCanvasPt(clientX, clientY) {{
+                const rect = canvas.getBoundingClientRect();
+                const scaleX = canvas.width / Math.max(1, rect.width);
+                const scaleY = canvas.height / Math.max(1, rect.height);
+                return {{
+                    x: (clientX - rect.left) * scaleX,
+                    y: (clientY - rect.top) * scaleY,
+                    nx: Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width))),
+                    ny: Math.max(0, Math.min(1, (clientY - rect.top) / Math.max(1, rect.height)))
+                }};
+            }}
+
+            function eraseAtNorm(nx, ny) {{
+                const rad = 0.045;
+                const nextStrokes = [];
+                for (const stLine of strokes) {{
+                    if (!stLine.pts || stLine.pts.length === 0) continue;
+                    let seg = [];
+                    for (const pt of stLine.pts) {{
+                        const d = Math.hypot(pt.x - nx, pt.y - ny);
+                        if (d > rad) {{
+                            seg.push(pt);
+                        }} else {{
+                            if (seg.length >= 2) nextStrokes.push({{ color: stLine.color, pts: seg }});
+                            seg = [];
                         }}
-                        if (seg.length >= 2) nextStrokes.push({{ color: stLine.color, pts: seg }});
                     }}
-                    strokes = nextStrokes;
-                    healPatches = healPatches.filter(hp => Math.hypot(hp.x - nx, hp.y - ny) > Math.max(0.03, hp.r));
+                    if (seg.length >= 2) nextStrokes.push({{ color: stLine.color, pts: seg }});
                 }}
+                strokes = nextStrokes;
+                healPatches = healPatches.filter(hp => Math.hypot(hp.x - nx, hp.y - ny) > Math.max(0.03, hp.r));
+            }}
 
-                function hitTestSticker(it, pt) {{
+            function hitTestSticker(it, pt) {{
+                const lay = computeStickerLayout(it);
+                const hHit = Math.max(22, canvas.width * 0.04);
+                if (Math.hypot(pt.x - lay.delHandle.x, pt.y - lay.delHandle.y) <= hHit) return "del";
+                if (Math.hypot(pt.x - lay.rightHandle.x, pt.y - lay.rightHandle.y) <= hHit) return "rot_scale";
+                if (Math.hypot(pt.x - lay.leftHandle.x, pt.y - lay.leftHandle.y) <= hHit) return "left_wrap";
+                const dx = pt.x - lay.cx;
+                const dy = pt.y - lay.cy;
+                const cosA = Math.cos(-lay.angleRad);
+                const sinA = Math.sin(-lay.angleRad);
+                const locX = dx * cosA - dy * sinA;
+                const locY = dx * sinA + dy * cosA;
+                if (Math.abs(locX) <= lay.boxW / 2 + 12 && Math.abs(locY) <= lay.boxH / 2 + 12) return "move";
+                return null;
+            }}
+
+            function applyStickerGesture(it, part, pt) {{
+                if (part === "move") {{
+                    it.x = Math.max(8, Math.min(92, pt.nx * 100.0));
+                    it.y = Math.max(8, Math.min(92, pt.ny * 100.0));
+                }} else if (part === "left_wrap") {{
                     const lay = computeStickerLayout(it);
-                    const hHit = Math.max(22, canvas.width * 0.04);
-                    if (Math.hypot(pt.x - lay.delHandle.x, pt.y - lay.delHandle.y) <= hHit) return "del";
-                    if (Math.hypot(pt.x - lay.rightHandle.x, pt.y - lay.rightHandle.y) <= hHit) return "rot_scale";
-                    if (Math.hypot(pt.x - lay.leftHandle.x, pt.y - lay.leftHandle.y) <= hHit) return "left_wrap";
                     const dx = pt.x - lay.cx;
                     const dy = pt.y - lay.cy;
                     const cosA = Math.cos(-lay.angleRad);
                     const sinA = Math.sin(-lay.angleRad);
                     const locX = dx * cosA - dy * sinA;
-                    const locY = dx * sinA + dy * cosA;
-                    if (Math.abs(locX) <= lay.boxW / 2 + 12 && Math.abs(locY) <= lay.boxH / 2 + 12) return "move";
-                    return null;
-                }}
-
-                function applyStickerGesture(it, part, pt) {{
-                    if (part === "move") {{
-                        it.x = Math.max(8, Math.min(92, pt.nx * 100.0));
-                        it.y = Math.max(8, Math.min(92, pt.ny * 100.0));
-                    }} else if (part === "left_wrap") {{
-                        const lay = computeStickerLayout(it);
-                        const dx = pt.x - lay.cx;
-                        const dy = pt.y - lay.cy;
-                        const cosA = Math.cos(-lay.angleRad);
-                        const sinA = Math.sin(-lay.angleRad);
-                        const locX = dx * cosA - dy * sinA;
-                        const newW = Math.max(110, Math.min(canvas.width * 0.86, Math.abs(locX) * 2));
-                        it.wPct = (newW / canvas.width) * 100.0;
-                    }} else if (part === "rot_scale") {{
-                        const lay = computeStickerLayout(it);
-                        const dx = pt.x - lay.cx;
-                        const dy = pt.y - lay.cy;
-                        const dist = Math.max(25, Math.hypot(dx, dy));
-                        const baseDist = Math.max(40, Math.hypot(lay.boxW / 2, lay.boxH / 2));
-                        it.scale = Math.max(0.5, Math.min(3.2, +((dist / baseDist)).toFixed(2)));
-                        let deg = (Math.atan2(dy, dx) * 180.0) / Math.PI + 45.0;
-                        while (deg > 180) deg -= 360;
-                        while (deg < -180) deg += 360;
-                        if (Math.abs(deg) <= 3.5) {{
-                            it.angle = 0;
-                            showAlignGuideNow = true;
-                        }} else {{
-                            it.angle = Math.round(deg);
-                            showAlignGuideNow = false;
-                        }}
+                    const newW = Math.max(110, Math.min(canvas.width * 0.86, Math.abs(locX) * 2));
+                    it.wPct = (newW / canvas.width) * 100.0;
+                }} else if (part === "rot_scale") {{
+                    const lay = computeStickerLayout(it);
+                    const dx = pt.x - lay.cx;
+                    const dy = pt.y - lay.cy;
+                    const dist = Math.max(25, Math.hypot(dx, dy));
+                    const baseDist = Math.max(40, Math.hypot(lay.boxW / 2, lay.boxH / 2));
+                    it.scale = Math.max(0.5, Math.min(3.2, +((dist / baseDist)).toFixed(2)));
+                    let deg = (Math.atan2(dy, dx) * 180.0) / Math.PI + 45.0;
+                    while (deg > 180) deg -= 360;
+                    while (deg < -180) deg += 360;
+                    if (Math.abs(deg) <= 3.5) {{
+                        it.angle = 0;
+                        showAlignGuideNow = true;
+                    }} else {{
+                        it.angle = Math.round(deg);
+                        showAlignGuideNow = false;
                     }}
                 }}
+            }}
 
-                function handlePointerDown(clientX, clientY) {{
-                    try {{ canvas.focus(); }} catch (e) {{}}
-                    cursorVisible = true;
-                    pointerStart = {{ x: clientX, y: clientY }};
-                    dragMovedEnough = false;
-                    const pt = toCanvasPt(clientX, clientY);
+            function handlePointerDown(clientX, clientY) {{
+                if (isLiveCamMode || activeMediaMode !== "photo") return;
+                try {{ canvas.focus(); }} catch (e) {{}}
+                cursorVisible = true;
+                pointerStart = {{ x: clientX, y: clientY }};
+                dragMovedEnough = false;
+                const pt = toCanvasPt(clientX, clientY);
 
-                    if (drawTool === "pen") {{
-                        dragOp = "pen";
-                        dragMovedEnough = true;
-                        showAlignGuideNow = false;
-                        currentStroke = {{ color: activeBoxColor || "#FF2E2E", pts: [{{ x: pt.nx, y: pt.ny }}] }};
-                        strokes.push(currentStroke);
-                        renderScene();
-                        return;
-                    }}
-                    if (drawTool === "eraser") {{
-                        dragOp = "eraser";
-                        dragMovedEnough = true;
-                        showAlignGuideNow = false;
-                        eraseAtNorm(pt.nx, pt.ny);
-                        renderScene();
-                        return;
-                    }}
-                    if (drawTool === "remover") {{
-                        dragOp = "remover";
-                        dragMovedEnough = true;
-                        showAlignGuideNow = false;
-                        applyObjectRemoverAt(pt.nx, pt.ny);
-                        renderScene();
-                        return;
-                    }}
+                if (drawTool === "pen") {{
+                    dragOp = "pen";
+                    dragMovedEnough = true;
+                    showAlignGuideNow = false;
+                    currentStroke = {{ color: activeBoxColor || "#FF2E2E", pts: [{{ x: pt.nx, y: pt.ny }}] }};
+                    strokes.push(currentStroke);
+                    renderScene();
+                    return;
+                }}
+                if (drawTool === "eraser") {{
+                    dragOp = "eraser";
+                    dragMovedEnough = true;
+                    showAlignGuideNow = false;
+                    eraseAtNorm(pt.nx, pt.ny);
+                    renderScene();
+                    return;
+                }}
+                if (drawTool === "remover") {{
+                    dragOp = "remover";
+                    dragMovedEnough = true;
+                    showAlignGuideNow = false;
+                    applyObjectRemoverAt(pt.nx, pt.ny);
+                    renderScene();
+                    return;
+                }}
 
-                    for (let i = textItems.length - 1; i >= 0; i--) {{
-                        const part = hitTestSticker(textItems[i], pt);
-                        if (part) {{
-                            selectedTextIdx = i;
-                            showAlignGuideNow = false;
-                            if (part === "del") {{
-                                textItems.splice(i, 1);
-                                selectedTextIdx = textItems.length > 0 ? textItems.length - 1 : -1;
-                                saveStateAndPushUndo();
-                                renderScene();
-                                return;
-                            }}
-                            dragOp = part + "_txt:" + i;
+                for (let i = textItems.length - 1; i >= 0; i--) {{
+                    const part = hitTestSticker(textItems[i], pt);
+                    if (part) {{
+                        selectedTextIdx = i;
+                        showAlignGuideNow = false;
+                        if (part === "del") {{
+                            textItems.splice(i, 1);
+                            selectedTextIdx = textItems.length > 0 ? textItems.length - 1 : -1;
+                            saveStateAndPushUndo();
                             renderScene();
                             return;
                         }}
+                        dragOp = part + "_txt:" + i;
+                        renderScene();
+                        return;
                     }}
+                }}
 
-                    selectedTextIdx = -1;
-                    showAlignGuideNow = false;
+                selectedTextIdx = -1;
+                showAlignGuideNow = false;
+                renderScene();
+            }}
+
+            function handlePointerMove(clientX, clientY) {{
+                if (isLiveCamMode || activeMediaMode !== "photo" || !dragOp) return;
+                if (pointerStart && Math.hypot(clientX - pointerStart.x, clientY - pointerStart.y) > 4) {{
+                    dragMovedEnough = true;
+                }}
+                if (!dragMovedEnough) return;
+
+                const pt = toCanvasPt(clientX, clientY);
+                if (dragOp === "pen" && currentStroke) {{
+                    currentStroke.pts.push({{ x: pt.nx, y: pt.ny }});
+                    renderScene();
+                }} else if (dragOp === "eraser") {{
+                    eraseAtNorm(pt.nx, pt.ny);
+                    renderScene();
+                }} else if (dragOp === "remover") {{
+                    applyObjectRemoverAt(pt.nx, pt.ny);
+                    renderScene();
+                }} else if (dragOp.includes("_txt:")) {{
+                    const [part, idxS] = dragOp.split("_txt:");
+                    const idxN = parseInt(idxS, 10);
+                    if (textItems[idxN]) {{
+                        applyStickerGesture(textItems[idxN], part, pt);
+                        renderScene();
+                    }}
+                }}
+            }}
+
+            function handlePointerUp() {{
+                if (isLiveCamMode || activeMediaMode !== "photo" || !dragOp) return;
+                if (dragMovedEnough && (dragOp === "pen" || dragOp === "eraser" || dragOp === "remover" || dragOp.includes("_txt:"))) {{
+                    saveStateAndPushUndo();
+                }}
+                dragOp = null;
+                dragMovedEnough = false;
+                showAlignGuideNow = false;
+                currentStroke = null;
+                pointerStart = null;
+                renderScene();
+            }}
+
+            canvas.addEventListener("mousedown", function(e) {{ handlePointerDown(e.clientX, e.clientY); }});
+            canvas.addEventListener("mousemove", function(e) {{ handlePointerMove(e.clientX, e.clientY); }});
+            window.addEventListener("mouseup", function() {{ handlePointerUp(); }});
+
+            canvas.addEventListener("wheel", function(e) {{
+                if (isLiveCamMode || activeMediaMode !== "photo") return;
+                e.preventDefault();
+                if (drawTool !== "text") return;
+                const delta = e.deltaY < 0 ? 0.12 : -0.12;
+                if (selectedTextIdx >= 0 && textItems[selectedTextIdx]) {{
+                    textItems[selectedTextIdx].scale = Math.max(0.5, Math.min(3.2, +((textItems[selectedTextIdx].scale || 1.0) + delta).toFixed(2)));
+                    saveStateAndPushUndo();
                     renderScene();
                 }}
+            }}, {{ passive: false }});
 
-                function handlePointerMove(clientX, clientY) {{
-                    if (!dragOp) return;
-                    if (pointerStart && Math.hypot(clientX - pointerStart.x, clientY - pointerStart.y) > 4) {{
-                        dragMovedEnough = true;
-                    }}
-                    if (!dragMovedEnough) return;
-
-                    const pt = toCanvasPt(clientX, clientY);
-                    if (dragOp === "pen" && currentStroke) {{
-                        currentStroke.pts.push({{ x: pt.nx, y: pt.ny }});
-                        renderScene();
-                    }} else if (dragOp === "eraser") {{
-                        eraseAtNorm(pt.nx, pt.ny);
-                        renderScene();
-                    }} else if (dragOp === "remover") {{
-                        applyObjectRemoverAt(pt.nx, pt.ny);
-                        renderScene();
-                    }} else if (dragOp.includes("_txt:")) {{
-                        const [part, idxS] = dragOp.split("_txt:");
-                        const idxN = parseInt(idxS, 10);
-                        if (textItems[idxN]) {{
-                            applyStickerGesture(textItems[idxN], part, pt);
-                            renderScene();
-                        }}
-                    }}
-                }}
-
-                function handlePointerUp() {{
-                    if (!dragOp) return;
-                    if (dragMovedEnough && (dragOp === "pen" || dragOp === "eraser" || dragOp === "remover" || dragOp.includes("_txt:"))) {{
-                        saveStateAndPushUndo();
-                    }}
+            canvas.addEventListener("touchstart", function(e) {{
+                if (isLiveCamMode || activeMediaMode !== "photo") return;
+                e.preventDefault();
+                if (e.touches.length === 1) {{
+                    const t0 = e.touches[0];
+                    handlePointerDown(t0.clientX, t0.clientY);
+                }} else if (drawTool === "text" && e.touches.length >= 2) {{
                     dragOp = null;
                     dragMovedEnough = false;
-                    showAlignGuideNow = false;
-                    currentStroke = null;
-                    pointerStart = null;
-                    renderScene();
-                }}
-
-                canvas.addEventListener("mousedown", function(e) {{ handlePointerDown(e.clientX, e.clientY); }});
-                canvas.addEventListener("mousemove", function(e) {{ handlePointerMove(e.clientX, e.clientY); }});
-                window.addEventListener("mouseup", function() {{ handlePointerUp(); }});
-
-                canvas.addEventListener("wheel", function(e) {{
-                    e.preventDefault();
-                    if (drawTool !== "text") return;
-                    const delta = e.deltaY < 0 ? 0.12 : -0.12;
+                    const t0 = e.touches[0];
+                    const t1 = e.touches[1];
+                    const dx = t1.clientX - t0.clientX;
+                    const dy = t1.clientY - t0.clientY;
+                    pinchStartDist = Math.hypot(dx, dy) || 1;
                     if (selectedTextIdx >= 0 && textItems[selectedTextIdx]) {{
-                        textItems[selectedTextIdx].scale = Math.max(0.5, Math.min(3.2, +((textItems[selectedTextIdx].scale || 1.0) + delta).toFixed(2)));
-                        saveStateAndPushUndo();
+                        pinchStartScale = textItems[selectedTextIdx].scale || 1.0;
+                        pinchStartRad = Math.atan2(dy, dx);
+                        pinchStartAngle = textItems[selectedTextIdx].angle || 0.0;
+                    }}
+                }}
+            }}, {{ passive: false }});
+
+            canvas.addEventListener("touchmove", function(e) {{
+                if (isLiveCamMode || activeMediaMode !== "photo") return;
+                e.preventDefault();
+                if (e.touches.length === 1) {{
+                    const t0 = e.touches[0];
+                    handlePointerMove(t0.clientX, t0.clientY);
+                }} else if (drawTool === "text" && e.touches.length >= 2) {{
+                    const t0 = e.touches[0];
+                    const t1 = e.touches[1];
+                    const dx = t1.clientX - t0.clientX;
+                    const dy = t1.clientY - t0.clientY;
+                    const dist = Math.hypot(dx, dy) || 1;
+                    const rad = Math.atan2(dy, dx);
+                    let dDeg = ((rad - pinchStartRad) * 180.0) / Math.PI;
+                    if (selectedTextIdx >= 0 && textItems[selectedTextIdx]) {{
+                        textItems[selectedTextIdx].scale = Math.max(0.4, Math.min(3.2, +(pinchStartScale * (dist / pinchStartDist)).toFixed(2)));
+                        let nextAng = pinchStartAngle + dDeg;
+                        while (nextAng > 180) nextAng -= 360;
+                        while (nextAng < -180) nextAng += 360;
+                        textItems[selectedTextIdx].angle = Math.abs(nextAng) <= 3.5 ? 0 : Math.round(nextAng);
+                        showAlignGuideNow = (textItems[selectedTextIdx].angle === 0);
                         renderScene();
                     }}
-                }}, {{ passive: false }});
+                }}
+            }}, {{ passive: false }});
 
-                canvas.addEventListener("touchstart", function(e) {{
-                    e.preventDefault();
-                    if (e.touches.length === 1) {{
-                        const t0 = e.touches[0];
-                        handlePointerDown(t0.clientX, t0.clientY);
-                    }} else if (drawTool === "text" && e.touches.length >= 2) {{
-                        dragOp = null;
-                        dragMovedEnough = false;
-                        const t0 = e.touches[0];
-                        const t1 = e.touches[1];
-                        const dx = t1.clientX - t0.clientX;
-                        const dy = t1.clientY - t0.clientY;
-                        pinchStartDist = Math.hypot(dx, dy) || 1;
-                        if (selectedTextIdx >= 0 && textItems[selectedTextIdx]) {{
-                            pinchStartScale = textItems[selectedTextIdx].scale || 1.0;
-                            pinchStartRad = Math.atan2(dy, dx);
-                            pinchStartAngle = textItems[selectedTextIdx].angle || 0.0;
-                        }}
-                    }}
-                }}, {{ passive: false }});
+            canvas.addEventListener("touchend", function(e) {{
+                if (isLiveCamMode || activeMediaMode !== "photo") return;
+                if (e.touches.length === 0 && dragOp) {{
+                    handlePointerUp();
+                }}
+            }}, {{ passive: false }});
 
-                canvas.addEventListener("touchmove", function(e) {{
-                    e.preventDefault();
-                    if (e.touches.length === 1) {{
-                        const t0 = e.touches[0];
-                        handlePointerMove(t0.clientX, t0.clientY);
-                    }} else if (drawTool === "text" && e.touches.length >= 2) {{
-                        const t0 = e.touches[0];
-                        const t1 = e.touches[1];
-                        const dx = t1.clientX - t0.clientX;
-                        const dy = t1.clientY - t0.clientY;
-                        const dist = Math.hypot(dx, dy) || 1;
-                        const rad = Math.atan2(dy, dx);
-                        let dDeg = ((rad - pinchStartRad) * 180.0) / Math.PI;
-                        if (selectedTextIdx >= 0 && textItems[selectedTextIdx]) {{
-                            textItems[selectedTextIdx].scale = Math.max(0.4, Math.min(3.2, +(pinchStartScale * (dist / pinchStartDist)).toFixed(2)));
-                            let nextAng = pinchStartAngle + dDeg;
-                            while (nextAng > 180) nextAng -= 360;
-                            while (nextAng < -180) nextAng += 360;
-                            textItems[selectedTextIdx].angle = Math.abs(nextAng) <= 3.5 ? 0 : Math.round(nextAng);
-                            showAlignGuideNow = (textItems[selectedTextIdx].angle === 0);
-                            renderScene();
-                        }}
-                    }}
-                }}, {{ passive: false }});
-
-                canvas.addEventListener("touchend", function(e) {{
-                    if (e.touches.length === 0 && dragOp) {{
-                        handlePointerUp();
-                    }}
-                }}, {{ passive: false }});
-
-                syncToolButtons();
-            }})();
-            </script>
-            """
-            components.html(single_screen_html, height=620)
-
-        bot_c1, bot_c2, bot_c3, bot_c4 = st.columns([0.9, 1.0, 3.6, 0.9])
-        if bot_c1.button("🖼️", key="wa_bot_gal", help="Gallery", use_container_width=True):
-            st.session_state.wa_gallery_active = not st.session_state.wa_gallery_active
-            st.session_state.wa_cam_active = False
-            st.rerun()
-        if bot_c2.button("📷", key="wa_bot_cam", help="Camera", use_container_width=True):
-            st.session_state.wa_cam_active = not st.session_state.wa_cam_active
-            st.session_state.wa_gallery_active = False
-            st.rerun()
-        st.session_state.wa_caption_text = bot_c3.text_input(
-            "Add a caption",
-            value=st.session_state.wa_caption_text,
-            placeholder="Add a caption",
-            label_visibility="collapsed",
-            key="wa_bot_caption_inp"
-        )
-        if bot_c4.button("➤", key="wa_bot_done_btn", type="primary", use_container_width=True):
-            if st.session_state.wa_caption_text.strip():
-                for r_i in range(1, 11):
-                    if not str(st.session_state.get(f"rem_{r_i}") or "").strip():
-                        st.session_state[f"rem_{r_i}"] = st.session_state.wa_caption_text.strip()
-                        break
-            st.session_state.wa_stage_open = False
-            st.session_state.wa_cam_active = False
-            st.session_state.wa_gallery_active = False
-            st.rerun()
-
-        st.markdown('</div>', unsafe_allow_html=True)
+            setModeTabStyle("photo");
+            syncToolButtons();
+        }})();
+        </script>
+        """
+        components.html(unified_canvas_html, height=620)
 
 def persist_all_pictures():
     paths = []
