@@ -59,6 +59,13 @@ st.markdown("""
         border-radius: 6px;
         margin-bottom: 10px;
     }
+    .slot-card {
+        background-color: #eef6fc;
+        border: 2px solid #2b547e;
+        border-radius: 8px;
+        padding: 8px;
+        margin-bottom: 8px;
+    }
     .summary-box {
         background-color: #eef6fc;
         border: 1px solid #2b547e;
@@ -372,6 +379,7 @@ AUDIO_DIR = os.path.join(BASE_DIR, "order_audio")
 VIDEO_DIR = os.path.join(BASE_DIR, "order_videos")
 HEADS_CONFIG_FILE = os.path.join(BASE_DIR, "custom_item_heads.json")
 MAX_PICS = 10
+DEFAULT_VISIBLE_SLOTS = 4
 os.makedirs(IMG_DIR, exist_ok=True)
 os.makedirs(AUDIO_DIR, exist_ok=True)
 os.makedirs(VIDEO_DIR, exist_ok=True)
@@ -380,6 +388,16 @@ IS_CLOUD_HOST = bool(os.environ.get("RENDER") or os.environ.get("STREAMLIT_SHARI
 
 def get_db_conn():
     return sqlite3.connect(DB_FILE, check_same_thread=False)
+
+def get_active_img_dir():
+    chosen = str(st.session_state.get("f_img_save_dir") or "").strip()
+    target_dir = chosen if chosen else IMG_DIR
+    try:
+        os.makedirs(target_dir, exist_ok=True)
+        return target_dir
+    except Exception:
+        os.makedirs(IMG_DIR, exist_ok=True)
+        return IMG_DIR
 
 ITEMS_LIST = ["SHIRT", "SALWAR", "LEHENGA", "PANT", "CHOLI", "PAJAMI", "SHARARA", "GARARA"]
 
@@ -480,6 +498,8 @@ if "heads_config" not in st.session_state:
     st.session_state.heads_config = load_saved_heads_config()
 if "pic_bytes_store" not in st.session_state:
     st.session_state.pic_bytes_store = {i: None for i in range(1, MAX_PICS + 1)}
+if "visible_pic_slots" not in st.session_state:
+    st.session_state.visible_pic_slots = DEFAULT_VISIBLE_SLOTS
 if "active_photo_slot" not in st.session_state:
     st.session_state.active_photo_slot = 1
 if "wa_stage_open" not in st.session_state:
@@ -548,6 +568,7 @@ form_defaults = {
     "f_lower_fabric_name": "",
     "f_dupatta_colour": "",
     "f_dupatta_fabric_name": "",
+    "f_img_save_dir": IMG_DIR,
 }
 for k, v in form_defaults.items():
     if k not in st.session_state:
@@ -587,6 +608,7 @@ def reset_form_for_new_order():
     st.session_state.loaded_video_path = ""
     st.session_state.loaded_audio_path = ""
     st.session_state.pic_bytes_store = {i: None for i in range(1, MAX_PICS + 1)}
+    st.session_state.visible_pic_slots = DEFAULT_VISIBLE_SLOTS
     st.session_state.active_photo_slot = 1
     st.session_state.wa_stage_open = False
     st.session_state.wa_start_in_cam = False
@@ -708,14 +730,18 @@ def load_order_into_form(order_id):
     st.session_state.item_measurements = fresh_meas
 
     st.session_state.pic_bytes_store = {i: None for i in range(1, MAX_PICS + 1)}
+    max_loaded_slot = DEFAULT_VISIBLE_SLOTS
     for slot_i in range(1, MAX_PICS + 1):
         p_str = str(r.get(f"img{slot_i}") or "")
         if p_str and os.path.exists(p_str):
             try:
                 with open(p_str, "rb") as imf:
                     st.session_state.pic_bytes_store[slot_i] = imf.read()
+                if slot_i > max_loaded_slot:
+                    max_loaded_slot = slot_i
             except Exception:
                 pass
+    st.session_state.visible_pic_slots = max_loaded_slot
 
 def encode_jpeg_b64(raw_bytes, max_w=960):
     img = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
@@ -1273,13 +1299,13 @@ with right_col:
 
 st.markdown("---")
 
-# --- SINGLE UNIFIED SCREEN: PHOTO + VIDEO + AUDIO + FLIP + ZOOM + EDIT + DIRECT DB SAVE ---
+# --- SINGLE UNIFIED SCREEN: 4 VISIBLE SLOTS (UP TO 10) + GALLERY + PC SAVE FOLDER + CAMERA + DOWNLOAD ---
 cur_slot = st.session_state.active_photo_slot
 if cur_slot not in range(1, MAX_PICS + 1):
     cur_slot = 1
     st.session_state.active_photo_slot = 1
 
-st.markdown('<div class="section-bar">ORDER PHOTO / CAMERA (PHOTO + VIDEO + AUDIO)</div>', unsafe_allow_html=True)
+st.markdown('<div class="section-bar">ORDER PHOTO / CAMERA (4 SLOTS SHOWN, UP TO 10 SLOTS)</div>', unsafe_allow_html=True)
 
 def read_all_items_for_db():
     rows = []
@@ -1353,9 +1379,12 @@ def save_single_edited_photo_to_db(slot_num, raw_bytes):
     img = Image.open(io.BytesIO(raw_bytes))
     ord_n = str(st.session_state.get("f_order_no") or get_next_order_no())
     sub_n = str(st.session_state.get("f_sub_no") or "1")
-    save_path = os.path.join(IMG_DIR, f"{ord_n}_{sub_n}_slot{slot_num}.png")
+    active_img_dir = get_active_img_dir()
+    save_path = os.path.join(active_img_dir, f"{ord_n}_{sub_n}_slot{slot_num}.png")
     img.save(save_path, format="PNG", optimize=False, compress_level=1)
     st.session_state.pic_bytes_store[slot_num] = raw_bytes
+    if slot_num > st.session_state.visible_pic_slots:
+        st.session_state.visible_pic_slots = min(MAX_PICS, slot_num)
 
     conn = get_db_conn()
     c = conn.cursor()
@@ -1420,14 +1449,16 @@ def clear_saved_media_from_form_and_db(kind):
             conn.close()
         st.session_state.direct_db_save_notice = "Saved voice note cleared."
 
-def open_stage_in_media_mode(mode_name):
+def open_stage_in_media_mode(mode_name, slot_num=None, auto_cam=True):
+    if slot_num is not None and slot_num in range(1, MAX_PICS + 1):
+        st.session_state.active_photo_slot = slot_num
     st.session_state.wa_stage_open = True
-    st.session_state.wa_start_in_cam = True
+    st.session_state.wa_start_in_cam = auto_cam
     st.session_state.wa_initial_mode = mode_name
     st.session_state.wa_gallery_active = False
     st.session_state.cam_session_counter += 1
 
-# Handle direct photo save into DB
+# Handle direct photo save into DB and slot
 direct_b64_param = st.query_params.get("direct_save_pic_b64", "")
 direct_slot_param = st.query_params.get("direct_save_pic_slot", "")
 if direct_b64_param:
@@ -1444,7 +1475,7 @@ if direct_b64_param:
             st.session_state.wa_initial_mode = "photo"
             st.session_state.wa_gallery_active = False
             st.session_state.cam_session_counter += 1
-            st.session_state.direct_db_save_notice = f"Photo #{target_s} directly saved to order database ({os.path.basename(saved_p)})."
+            st.session_state.direct_db_save_notice = f"Photo #{target_s} saved to Slot #{target_s} and order DB ({saved_p})."
             st.query_params.pop("direct_save_pic_b64", None)
             st.query_params.pop("direct_save_pic_slot", None)
             st.rerun()
@@ -1482,35 +1513,79 @@ if is_order_locked:
     st.info("Order start karne ke baad camera, video, audio aur photo screen open ho jayegi.")
 else:
     if not st.session_state.wa_stage_open:
-        entry_c1, entry_c2 = st.columns([1.4, 1.4])
-        if entry_c1.button("Open Camera Screen", key="btn_open_wa_cam_screen", type="primary", use_container_width=True):
-            open_stage_in_media_mode("photo")
+        top_p1, top_p2, top_p3 = st.columns([1.4, 1.4, 2.2])
+        if top_p1.button("Open Camera Screen", key="btn_open_wa_cam_screen", type="primary", use_container_width=True):
+            open_stage_in_media_mode("photo", slot_num=cur_slot, auto_cam=True)
             st.rerun()
-        if entry_c2.button("Open Photo / Gallery Screen", key="btn_open_wa_gal_screen", use_container_width=True):
+        if top_p2.button("Open Photo / Gallery Screen", key="btn_open_wa_gal_screen", use_container_width=True):
             st.session_state.wa_stage_open = True
             st.session_state.wa_start_in_cam = False
             st.session_state.wa_initial_mode = "photo"
             st.session_state.wa_gallery_active = True
             st.rerun()
+        with top_p3:
+            st.text_input("PC / Laptop Save Folder Path:", key="f_img_save_dir", label_visibility="collapsed", placeholder="PC/Laptop save folder path")
 
-        added_slots_list = [i for i in range(1, MAX_PICS + 1) if st.session_state.pic_bytes_store.get(i) is not None]
-        if added_slots_list:
-            th_cols = st.columns(min(5, len(added_slots_list)))
-            for t_i, s_no in enumerate(added_slots_list):
-                with th_cols[t_i % len(th_cols)]:
-                    th_im = Image.open(io.BytesIO(st.session_state.pic_bytes_store[s_no])).convert("RGB")
-                    st.image(th_im, caption=f"Photo #{s_no}", use_container_width=True)
-                    pc1, pc2 = st.columns(2)
-                    if pc1.button(f"Edit #{s_no}", key=f"open_edit_slot_{s_no}", use_container_width=True):
-                        st.session_state.active_photo_slot = s_no
-                        st.session_state.wa_stage_open = True
-                        st.session_state.wa_start_in_cam = False
-                        st.session_state.wa_initial_mode = "photo"
-                        st.session_state.wa_gallery_active = False
-                        st.rerun()
-                    if pc2.button(f"Clear #{s_no}", key=f"clear_photo_slot_{s_no}", use_container_width=True):
-                        clear_photo_slot_from_form_and_db(s_no)
-                        st.rerun()
+        st.caption(f"Showing {st.session_state.visible_pic_slots} of {MAX_PICS} picture slots | Save Folder: {get_active_img_dir()}")
+
+        # Always display 4 slots by default (expandable up to 10 slots) across mobile and laptop
+        vis_count = max(DEFAULT_VISIBLE_SLOTS, min(MAX_PICS, int(st.session_state.visible_pic_slots)))
+        slot_grid = st.columns(2)
+        for idx_s in range(vis_count):
+            s_no = idx_s + 1
+            with slot_grid[idx_s % 2]:
+                st.markdown('<div class="slot-card">', unsafe_allow_html=True)
+                st.markdown(f"**Slot #{s_no}**")
+                s_bytes = st.session_state.pic_bytes_store.get(s_no)
+                if s_bytes is not None:
+                    th_im = Image.open(io.BytesIO(s_bytes)).convert("RGB")
+                    st.image(th_im, use_container_width=True)
+                else:
+                    st.info(f"Slot #{s_no} Empty")
+
+                sb_a, sb_b, sb_c = st.columns(3)
+                if sb_a.button("Camera", key=f"slot_cam_{s_no}", use_container_width=True):
+                    open_stage_in_media_mode("photo", slot_num=s_no, auto_cam=True)
+                    st.rerun()
+                if sb_b.button("Edit", key=f"slot_edit_{s_no}", use_container_width=True):
+                    open_stage_in_media_mode("photo", slot_num=s_no, auto_cam=False)
+                    st.rerun()
+                if sb_c.button("Clear", key=f"slot_clear_{s_no}", use_container_width=True):
+                    clear_photo_slot_from_form_and_db(s_no)
+                    st.rerun()
+
+                if s_bytes is not None:
+                    st.download_button(
+                        label=f"Download Slot #{s_no}",
+                        data=s_bytes,
+                        file_name=f"Order_{order_no}_{sub_no}_Slot{s_no}.png",
+                        mime="image/png",
+                        key=f"dl_slot_photo_{s_no}",
+                        use_container_width=True
+                    )
+
+                gal_one = st.file_uploader(
+                    f"Gallery Slot #{s_no}",
+                    type=["jpg", "jpeg", "png"],
+                    key=f"slot_gal_up_{s_no}",
+                    label_visibility="collapsed"
+                )
+                if gal_one is not None:
+                    save_single_edited_photo_to_db(s_no, gal_one.getvalue())
+                    st.session_state.direct_db_save_notice = f"Gallery photo saved to Slot #{s_no}."
+                    st.rerun()
+                st.markdown('</div>', unsafe_allow_html=True)
+
+        exp_c1, exp_c2 = st.columns([1.6, 1.6])
+        if st.session_state.visible_pic_slots < MAX_PICS:
+            next_vis = min(MAX_PICS, st.session_state.visible_pic_slots + 2)
+            if exp_c1.button(f"+ Add More Slots ({st.session_state.visible_pic_slots} -> {next_vis} of {MAX_PICS})", key="btn_add_more_pic_slots", use_container_width=True):
+                st.session_state.visible_pic_slots = next_vis
+                st.rerun()
+        if st.session_state.visible_pic_slots > DEFAULT_VISIBLE_SLOTS:
+            if exp_c2.button("Show Only 4 Slots", key="btn_show_only_4_slots", use_container_width=True):
+                st.session_state.visible_pic_slots = DEFAULT_VISIBLE_SLOTS
+                st.rerun()
 
         # Quick preview of saved video and voice note with Clear / Re-record buttons right on the order form
         has_vid = bool(active_video_path and os.path.exists(active_video_path))
@@ -1554,7 +1629,7 @@ else:
                 while target_idx <= MAX_PICS and target_idx != cur_slot and st.session_state.pic_bytes_store.get(target_idx) is not None:
                     target_idx += 1
                 if target_idx <= MAX_PICS:
-                    st.session_state.pic_bytes_store[target_idx] = gf.getvalue()
+                    save_single_edited_photo_to_db(target_idx, gf.getvalue())
                     target_idx += 1
             st.session_state.wa_gallery_active = False
             st.session_state.wa_start_in_cam = False
@@ -1686,7 +1761,7 @@ else:
             const initB64 = {js_init_b64};
             const autoStartCam = {js_auto_cam};
             const initMode = {js_init_mode};
-            const stateKey = "ganpati_wa_unified_v44_{order_no}_{sub_no}_{stage_key_id}";
+            const stateKey = "ganpati_wa_unified_v46_{order_no}_{sub_no}_{stage_key_id}";
 
             const parentWin = window.parent || window;
             const parentDoc = parentWin.document || document;
@@ -3014,11 +3089,12 @@ else:
 
 def persist_all_pictures():
     paths = []
+    active_img_dir = get_active_img_dir()
     for slot_num in range(1, MAX_PICS + 1):
         raw_bytes = st.session_state.pic_bytes_store.get(slot_num)
         if raw_bytes is not None:
             img = Image.open(io.BytesIO(raw_bytes))
-            save_path = os.path.join(IMG_DIR, f"{order_no}_{sub_no}_slot{slot_num}.png")
+            save_path = os.path.join(active_img_dir, f"{order_no}_{sub_no}_slot{slot_num}.png")
             img.save(save_path, format="PNG", optimize=False, compress_level=1)
             paths.append(save_path)
         else:
