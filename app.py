@@ -20,7 +20,7 @@ except Exception:
 # --- PAGE CONFIG ---
 st.set_page_config(page_title="Ganpati Textiles - Custom Order Entry", layout="wide")
 
-# --- CUSTOM STYLING + SINGLE-SCREEN UNIFIED CAMERA, VIDEO, AUDIO & EDITOR ---
+# --- CUSTOM STYLING + FULL-SCREEN MOBILE CAMERA, VIDEO, AUDIO & EDITOR ---
 st.markdown("""
     <style>
     .stApp { background-color: #d9e8f5; }
@@ -1267,7 +1267,7 @@ with right_col:
 
 st.markdown("---")
 
-# --- SINGLE UNIFIED SCREEN: PHOTO + VIDEO + AUDIO + EDIT ON ONE SINGLE CANVAS ---
+# --- SINGLE UNIFIED SCREEN: PHOTO + VIDEO + AUDIO + FLIP + ZOOM + EDIT ---
 cur_slot = st.session_state.active_photo_slot
 if cur_slot not in range(1, MAX_PICS + 1):
     cur_slot = 1
@@ -1334,23 +1334,32 @@ else:
         js_auto_cam = "true" if st.session_state.wa_start_in_cam else "false"
         stage_key_id = f"unified_{cur_slot}_{st.session_state.cam_session_counter}"
 
-        # Direct-on-photo typing without any extra text box or page jump on mobile
+        # Full-screen mobile lock with camera flip, 0.5x-3.5x zoom, auto-close panel on Aa Text, and clean exit
         unified_canvas_html = f"""
-        <div style="position:relative;width:100%;height:78dvh;min-height:500px;max-height:88dvh;background:#0b141a;border-radius:14px;overflow:hidden;font-family:Arial,sans-serif;">
+        <div id="fullStageRoot_{stage_key_id}" style="position:fixed;inset:0;width:100vw;height:100dvh;z-index:999998;background:#0b141a;overflow:hidden;font-family:Arial,sans-serif;">
             <video id="hidCamVideo_{stage_key_id}" autoplay playsinline muted style="display:none;"></video>
             <canvas id="waUnifiedCanvas_{stage_key_id}" tabindex="0" style="width:100%;height:100%;display:block;touch-action:none;cursor:grab;background:#0b141a;outline:none;"></canvas>
 
-            <input type="text" id="kbTrigger_{stage_key_id}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="position:fixed;top:0;left:0;width:1px;height:1px;opacity:0.01;border:none;padding:0;margin:0;background:transparent;color:transparent;caret-color:transparent;" />
+            <input type="text" id="kbTrigger_{stage_key_id}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="position:fixed;top:0;left:0;width:2px;height:2px;opacity:0.01;border:none;padding:0;margin:0;background:transparent;color:transparent;caret-color:transparent;" />
 
-            <div style="position:fixed;top:16px;left:18px;z-index:999995;display:flex;gap:6px;background:rgba(15,23,30,0.82);padding:5px 8px;border-radius:999px;border:1px solid rgba(255,255,255,0.28);">
-                <button type="button" id="modePhotoBtn_{stage_key_id}" style="padding:5px 11px;border-radius:999px;border:none;background:#00a884;color:#fff;font-size:12px;font-weight:800;cursor:pointer;">📷 Photo</button>
-                <button type="button" id="modeVideoBtn_{stage_key_id}" style="padding:5px 11px;border-radius:999px;border:none;background:#202c33;color:#e9edef;font-size:12px;font-weight:700;cursor:pointer;">🎥 Video</button>
-                <button type="button" id="modeAudioBtn_{stage_key_id}" style="padding:5px 11px;border-radius:999px;border:none;background:#202c33;color:#e9edef;font-size:12px;font-weight:700;cursor:pointer;">🎙️ Audio</button>
+            <div style="position:fixed;top:12px;left:12px;z-index:999999;display:flex;gap:5px;background:rgba(15,23,30,0.85);padding:5px 8px;border-radius:999px;border:1px solid rgba(255,255,255,0.28);">
+                <button type="button" id="modePhotoBtn_{stage_key_id}" style="padding:5px 10px;border-radius:999px;border:none;background:#00a884;color:#fff;font-size:12px;font-weight:800;cursor:pointer;">📷 Photo</button>
+                <button type="button" id="modeVideoBtn_{stage_key_id}" style="padding:5px 10px;border-radius:999px;border:none;background:#202c33;color:#e9edef;font-size:12px;font-weight:700;cursor:pointer;">🎥 Video</button>
+                <button type="button" id="modeAudioBtn_{stage_key_id}" style="padding:5px 10px;border-radius:999px;border:none;background:#202c33;color:#e9edef;font-size:12px;font-weight:700;cursor:pointer;">🎙️ Audio</button>
             </div>
 
-            <button type="button" id="snapBtn_{stage_key_id}" style="display:none;position:fixed;bottom:28px;left:50%;transform:translateX(-50%);z-index:999995;padding:12px 28px;border-radius:999px;border:2px solid #ffffff;background:#00a884;color:#ffffff;font-size:15px;font-weight:800;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,0.5);">Snap Photo</button>
+            <div style="position:fixed;top:62px;left:12px;z-index:999999;display:flex;gap:4px;flex-wrap:wrap;background:rgba(15,23,30,0.82);padding:4px 6px;border-radius:12px;border:1px solid rgba(255,255,255,0.22);">
+                <button type="button" id="flipCamBtn_{stage_key_id}" title="Flip Front / Back Camera" style="padding:4px 9px;border-radius:8px;border:1px solid #64b5f6;background:#1f4e78;color:#fff;font-size:11px;font-weight:800;cursor:pointer;">🔄 Flip</button>
+                <button type="button" data-zoom="0.5" class="g-zoom-btn" style="padding:4px 7px;border-radius:8px;border:1px solid #374852;background:#202c33;color:#e9edef;font-size:11px;font-weight:700;cursor:pointer;">0.5x</button>
+                <button type="button" data-zoom="1.0" class="g-zoom-btn" style="padding:4px 7px;border-radius:8px;border:1px solid #00a884;background:#00a884;color:#fff;font-size:11px;font-weight:800;cursor:pointer;">1x</button>
+                <button type="button" data-zoom="1.5" class="g-zoom-btn" style="padding:4px 7px;border-radius:8px;border:1px solid #374852;background:#202c33;color:#e9edef;font-size:11px;font-weight:700;cursor:pointer;">1.5x</button>
+                <button type="button" data-zoom="2.5" class="g-zoom-btn" style="padding:4px 7px;border-radius:8px;border:1px solid #374852;background:#202c33;color:#e9edef;font-size:11px;font-weight:700;cursor:pointer;">2.5x</button>
+                <button type="button" data-zoom="3.5" class="g-zoom-btn" style="padding:4px 7px;border-radius:8px;border:1px solid #374852;background:#202c33;color:#e9edef;font-size:11px;font-weight:700;cursor:pointer;">3.5x</button>
+            </div>
 
-            <div id="vidCtrlBar_{stage_key_id}" style="display:none;position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:999995;background:rgba(17,27,33,0.95);padding:10px 14px;border-radius:14px;border:1px solid #374852;color:#fff;text-align:center;min-width:260px;">
+            <button type="button" id="snapBtn_{stage_key_id}" style="display:none;position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:999999;padding:12px 28px;border-radius:999px;border:2px solid #ffffff;background:#00a884;color:#ffffff;font-size:15px;font-weight:800;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,0.5);">Snap Photo</button>
+
+            <div id="vidCtrlBar_{stage_key_id}" style="display:none;position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:999999;background:rgba(17,27,33,0.95);padding:10px 14px;border-radius:14px;border:1px solid #374852;color:#fff;text-align:center;min-width:260px;">
                 <div style="display:flex;gap:8px;justify-content:center;">
                     <button type="button" id="vidRecBtn_{stage_key_id}" style="padding:8px 16px;border-radius:999px;border:none;background:#c62828;color:#fff;font-size:13px;font-weight:800;cursor:pointer;">● Rec Video</button>
                     <button type="button" id="vidStopBtn_{stage_key_id}" disabled style="padding:8px 16px;border-radius:999px;border:none;background:#455a64;color:#fff;font-size:13px;font-weight:800;cursor:pointer;">■ Stop & Save</button>
@@ -1359,7 +1368,7 @@ else:
                 <a id="vidDlLink_{stage_key_id}" style="display:none;margin-top:4px;font-size:12px;color:#69f0ae;font-weight:700;">Download Video</a>
             </div>
 
-            <div id="audCtrlBar_{stage_key_id}" style="display:none;position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:999995;background:rgba(17,27,33,0.95);padding:12px 16px;border-radius:14px;border:1px solid #374852;color:#fff;text-align:center;min-width:270px;">
+            <div id="audCtrlBar_{stage_key_id}" style="display:none;position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:999999;background:rgba(17,27,33,0.95);padding:12px 16px;border-radius:14px;border:1px solid #374852;color:#fff;text-align:center;min-width:270px;">
                 <div style="display:flex;gap:8px;justify-content:center;">
                     <button type="button" id="audRecBtn_{stage_key_id}" style="padding:8px 16px;border-radius:999px;border:none;background:#c62828;color:#fff;font-size:13px;font-weight:800;cursor:pointer;">🎙️ Rec Audio</button>
                     <button type="button" id="audStopBtn_{stage_key_id}" disabled style="padding:8px 16px;border-radius:999px;border:none;background:#455a64;color:#fff;font-size:13px;font-weight:800;cursor:pointer;">■ Stop & Save</button>
@@ -1369,9 +1378,9 @@ else:
                 <a id="audDlLink_{stage_key_id}" style="display:none;margin-top:4px;font-size:12px;color:#69f0ae;font-weight:700;">Download Audio</a>
             </div>
 
-            <button type="button" id="gearBtn_{stage_key_id}" title="Edit Settings" style="position:fixed;top:16px;right:18px;z-index:999995;width:44px;height:44px;border-radius:999px;border:2px solid rgba(255,255,255,0.8);background:rgba(15,23,30,0.75);color:#fff;font-size:21px;font-weight:800;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,0.45);">⚙️</button>
+            <button type="button" id="gearBtn_{stage_key_id}" title="Edit Settings" style="position:fixed;top:12px;right:14px;z-index:999999;width:44px;height:44px;border-radius:999px;border:2px solid rgba(255,255,255,0.8);background:rgba(15,23,30,0.78);color:#fff;font-size:21px;font-weight:800;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,0.45);">⚙️</button>
 
-            <div id="menuPanel_{stage_key_id}" style="display:none;position:fixed;top:68px;right:16px;z-index:999995;width:250px;max-width:86vw;background:rgba(17,27,33,0.96);border:1px solid #2a3942;border-radius:12px;padding:10px;color:#e9edef;box-shadow:0 10px 26px rgba(0,0,0,0.55);font-family:Arial,sans-serif;">
+            <div id="menuPanel_{stage_key_id}" style="display:none;position:fixed;top:64px;right:14px;z-index:999999;width:250px;max-width:86vw;background:rgba(17,27,33,0.96);border:1px solid #2a3942;border-radius:12px;padding:10px;color:#e9edef;box-shadow:0 10px 26px rgba(0,0,0,0.55);font-family:Arial,sans-serif;">
                 <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:8px;">
                     <button type="button" data-tool="text" class="g-tool-btn" style="padding:7px 4px;border-radius:8px;border:1px solid #00a884;background:#00a884;color:#fff;font-size:12px;font-weight:700;cursor:pointer;">Aa Text</button>
                     <button type="button" data-tool="pen" class="g-tool-btn" style="padding:7px 4px;border-radius:8px;border:1px solid #374852;background:#202c33;color:#e9edef;font-size:12px;font-weight:700;cursor:pointer;">✏️ Pen</button>
@@ -1401,17 +1410,18 @@ else:
                 </div>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
                     <button type="button" id="clearBtn_{stage_key_id}" style="padding:6px;border-radius:7px;border:1px solid #536471;background:#111b21;color:#e9edef;font-size:11px;font-weight:700;cursor:pointer;">Clear All</button>
-                    <button type="button" id="doneBtn_{stage_key_id}" style="padding:6px;border-radius:7px;border:none;background:#00a884;color:#fff;font-size:11px;font-weight:700;cursor:pointer;">Done</button>
+                    <button type="button" id="doneBtn_{stage_key_id}" style="padding:6px;border-radius:7px;border:none;background:#00a884;color:#fff;font-size:11px;font-weight:700;cursor:pointer;">Save & Exit</button>
                 </div>
             </div>
         </div>
         <script>
         (function() {{
+            const rootEl = document.getElementById("fullStageRoot_{stage_key_id}");
             const canvas = document.getElementById("waUnifiedCanvas_{stage_key_id}");
             const vidEl = document.getElementById("hidCamVideo_{stage_key_id}");
             const snapBtn = document.getElementById("snapBtn_{stage_key_id}");
             const kbTrigger = document.getElementById("kbTrigger_{stage_key_id}");
-            if (!canvas || !vidEl || !kbTrigger) return;
+            if (!rootEl || !canvas || !vidEl || !kbTrigger) return;
             const ctx = canvas.getContext("2d");
             const workCanvas = document.createElement("canvas");
             const workCtx = workCanvas.getContext("2d");
@@ -1419,6 +1429,8 @@ else:
             const modePhotoBtn = document.getElementById("modePhotoBtn_{stage_key_id}");
             const modeVideoBtn = document.getElementById("modeVideoBtn_{stage_key_id}");
             const modeAudioBtn = document.getElementById("modeAudioBtn_{stage_key_id}");
+            const flipCamBtn = document.getElementById("flipCamBtn_{stage_key_id}");
+            const zoomBtns = Array.from(rootEl.querySelectorAll(".g-zoom-btn"));
 
             const vidCtrlBar = document.getElementById("vidCtrlBar_{stage_key_id}");
             const vidRecBtn = document.getElementById("vidRecBtn_{stage_key_id}");
@@ -1446,8 +1458,10 @@ else:
 
             const initB64 = {js_init_b64};
             const autoStartCam = {js_auto_cam};
-            const stateKey = "ganpati_wa_unified_v36_{order_no}_{sub_no}_{stage_key_id}";
+            const stateKey = "ganpati_wa_unified_v37_{order_no}_{sub_no}_{stage_key_id}";
 
+            let facingModeCur = "environment";
+            let zoomFactor = 1.0;
             let mediaStream = null;
             let liveCamLoopId = null;
             let isLiveCamMode = false;
@@ -1501,6 +1515,31 @@ else:
 
             let singleImg = null;
             let imgLoaded = false;
+
+            function syncZoomButtons() {{
+                zoomBtns.forEach(btn => {{
+                    const zv = parseFloat(btn.getAttribute("data-zoom") || "1.0");
+                    const on = Math.abs(zv - zoomFactor) < 0.01;
+                    btn.style.background = on ? "#00a884" : "#202c33";
+                    btn.style.borderColor = on ? "#00a884" : "#374852";
+                    btn.style.color = on ? "#ffffff" : "#e9edef";
+                }});
+            }}
+
+            zoomBtns.forEach(btn => {{
+                btn.addEventListener("click", function(e) {{
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const zv = parseFloat(btn.getAttribute("data-zoom") || "1.0");
+                    if (!isNaN(zv) && zv > 0) {{
+                        zoomFactor = zv;
+                        syncZoomButtons();
+                        if (!isLiveCamMode && activeMediaMode === "photo") {{
+                            renderScene();
+                        }}
+                    }}
+                }});
+            }});
 
             function openMobileKeyboardQuietly() {{
                 const canType = (!isLiveCamMode && activeMediaMode === "photo" && drawTool === "text" && selectedTextIdx >= 0 && !!textItems[selectedTextIdx]);
@@ -1647,12 +1686,31 @@ else:
                 }}
             }}
 
+            function drawZoomedSourceFrame(srcVideoOrImg, outW, outH, zVal) {{
+                const effZ = Math.max(0.5, zVal || 1.0);
+                if (effZ >= 1.0) {{
+                    const cropW = outW / effZ;
+                    const cropH = outH / effZ;
+                    const sx = (outW - cropW) / 2.0;
+                    const sy = (outH - cropH) / 2.0;
+                    ctx.drawImage(srcVideoOrImg, sx, sy, cropW, cropH, 0, 0, outW, outH);
+                }} else {{
+                    const drawW = outW * effZ;
+                    const drawH = outH * effZ;
+                    const dx = (outW - drawW) / 2.0;
+                    const dy = (outH - drawH) / 2.0;
+                    ctx.fillStyle = "#0b141a";
+                    ctx.fillRect(0, 0, outW, outH);
+                    ctx.drawImage(srcVideoOrImg, dx, dy, drawW, drawH);
+                }}
+            }}
+
             function drawLiveCamFrame() {{
                 if (!isLiveCamMode) return;
                 if (vidEl.readyState >= 2 && vidEl.videoWidth > 0 && vidEl.videoHeight > 0) {{
                     canvas.width = vidEl.videoWidth;
                     canvas.height = vidEl.videoHeight;
-                    ctx.drawImage(vidEl, 0, 0, canvas.width, canvas.height);
+                    drawZoomedSourceFrame(vidEl, canvas.width, canvas.height, zoomFactor);
                 }}
                 liveCamLoopId = requestAnimationFrame(drawLiveCamFrame);
             }}
@@ -1672,7 +1730,7 @@ else:
 
                 try {{
                     mediaStream = await navigator.mediaDevices.getUserMedia({{
-                        video: {{ facingMode: "environment" }},
+                        video: {{ facingMode: facingModeCur }},
                         audio: !!withAudioTrack
                     }});
                     vidEl.srcObject = mediaStream;
@@ -1687,6 +1745,20 @@ else:
                     ctx.font = "bold 18px Arial, sans-serif";
                     ctx.fillText("Camera error: " + err.message, canvas.width / 2, canvas.height / 2);
                 }}
+            }}
+
+            if (flipCamBtn) {{
+                flipCamBtn.addEventListener("click", function(e) {{
+                    e.preventDefault();
+                    e.stopPropagation();
+                    facingModeCur = (facingModeCur === "environment") ? "user" : "environment";
+                    if (activeMediaMode === "video") {{
+                        startUnifiedLiveCam(true);
+                    }} else {{
+                        setModeTabStyle("photo");
+                        startUnifiedLiveCam(false);
+                    }}
+                }});
             }}
 
             if (modePhotoBtn) {{
@@ -1822,9 +1894,23 @@ else:
                     const snapCanvas = document.createElement("canvas");
                     snapCanvas.width = vidEl.videoWidth;
                     snapCanvas.height = vidEl.videoHeight;
-                    snapCanvas.getContext("2d").drawImage(vidEl, 0, 0, snapCanvas.width, snapCanvas.height);
+                    const sCtx = snapCanvas.getContext("2d");
+                    const effZ = Math.max(0.5, zoomFactor || 1.0);
+                    if (effZ >= 1.0) {{
+                        const cropW = snapCanvas.width / effZ;
+                        const cropH = snapCanvas.height / effZ;
+                        sCtx.drawImage(vidEl, (snapCanvas.width - cropW) / 2.0, (snapCanvas.height - cropH) / 2.0, cropW, cropH, 0, 0, snapCanvas.width, snapCanvas.height);
+                    }} else {{
+                        const drawW = snapCanvas.width * effZ;
+                        const drawH = snapCanvas.height * effZ;
+                        sCtx.fillStyle = "#0b141a";
+                        sCtx.fillRect(0, 0, snapCanvas.width, snapCanvas.height);
+                        sCtx.drawImage(vidEl, (snapCanvas.width - drawW) / 2.0, (snapCanvas.height - drawH) / 2.0, drawW, drawH);
+                    }}
                     const dataUrl = snapCanvas.toDataURL("image/jpeg", 0.9);
                     stopLiveCamStream();
+                    zoomFactor = 1.0;
+                    syncZoomButtons();
                     singleImg = new Image();
                     singleImg.onload = () => {{
                         imgLoaded = true;
@@ -1874,12 +1960,12 @@ else:
             }}
 
             function spawnTextSticker() {{
-                const yOff = Math.min(80.0, 35.0 + textItems.length * 10.0);
+                const yOff = Math.min(72.0, 32.0 + textItems.length * 10.0);
                 textItems.push({{
                     text: "",
                     x: 50.0,
                     y: yOff,
-                    wPct: 36.0,
+                    wPct: 44.0,
                     scale: 1.0,
                     angle: 0.0,
                     color: activeColor,
@@ -1916,8 +2002,10 @@ else:
             doneBtn.addEventListener("click", function(e) {{
                 e.preventDefault();
                 e.stopPropagation();
-                menuPanel.style.display = "none";
-                openMobileKeyboardQuietly();
+                stopLiveCamStream();
+                stopAudioStream();
+                try {{ kbTrigger.blur(); }} catch (err) {{}}
+                rootEl.style.display = "none";
             }});
 
             toolBtns.forEach(btn => {{
@@ -1931,6 +2019,7 @@ else:
                     drawTool = nextTool;
                     syncToolButtons();
                     if (nextTool === "text") {{
+                        menuPanel.style.display = "none";
                         spawnTextSticker();
                     }}
                 }});
@@ -2095,27 +2184,28 @@ else:
             }}
 
             function computeStickerLayout(it) {{
-                const baseFont = Math.max(18, Math.round(Math.min(canvas.width, canvas.height) * 0.045));
-                const fontSize = Math.max(12, Math.round(baseFont * (it.scale || 1.0)));
+                const baseFont = Math.max(20, Math.round(Math.min(canvas.width, canvas.height) * 0.048));
+                const fontSize = Math.max(14, Math.round(baseFont * (it.scale || 1.0)));
                 const fFmt = it.textFormat || textFormat;
                 ctx.save();
                 ctx.font = buildFontStr(fontSize, fFmt);
-                const minBoxW = Math.max(110, fontSize * 3.6);
-                const maxBoxW = canvas.width * 0.86;
-                const desiredW = Math.max(minBoxW, Math.min(maxBoxW, ((it.wPct || 36.0) / 100.0) * canvas.width));
-                const rawLines = wrapLinesToWidth(ctx, it.text, Math.max(40, desiredW - fontSize * 1.4), fontSize, fFmt);
+                const minBoxW = Math.max(130, fontSize * 4.0);
+                const maxBoxW = canvas.width * 0.88;
+                const desiredW = Math.max(minBoxW, Math.min(maxBoxW, ((it.wPct || 44.0) / 100.0) * canvas.width));
+                const displayText = String(it.text || "");
+                const rawLines = wrapLinesToWidth(ctx, displayText, Math.max(50, desiredW - fontSize * 1.4), fontSize, fFmt);
                 let widestLine = 0;
                 for (const ln of rawLines) {{
                     widestLine = Math.max(widestLine, ctx.measureText(ln).width);
                 }}
-                const boxW = Math.max(minBoxW, Math.min(maxBoxW, Math.max(desiredW * 0.55, widestLine + fontSize * 1.6)));
+                const boxW = Math.max(minBoxW, Math.min(maxBoxW, Math.max(desiredW * 0.6, widestLine + fontSize * 1.8)));
                 const lineH = Math.round(fontSize * 1.25);
-                const padV = Math.max(8, Math.round(fontSize * 0.35));
-                const boxH = Math.max(Math.round(fontSize * 1.65), rawLines.length * lineH + padV * 2);
+                const padV = Math.max(9, Math.round(fontSize * 0.36));
+                const boxH = Math.max(Math.round(fontSize * 1.75), rawLines.length * lineH + padV * 2);
                 ctx.restore();
 
                 const cx = ((it.x || 50.0) / 100.0) * canvas.width;
-                const cy = ((it.y || 75.0) / 100.0) * canvas.height;
+                const cy = ((it.y || 50.0) / 100.0) * canvas.height;
                 const angleRad = ((it.angle || 0.0) * Math.PI) / 180.0;
 
                 const lx = cx + (-boxW / 2 + 8) * Math.cos(angleRad);
@@ -2222,7 +2312,7 @@ else:
                         const curX = Math.min(lay.boxW / 2 - 18, lnW / 2 + 4);
                         ctx.save();
                         ctx.strokeStyle = tCol;
-                        ctx.lineWidth = Math.max(2, Math.round(lay.fontSize * 0.08));
+                        ctx.lineWidth = Math.max(2.5, Math.round(lay.fontSize * 0.09));
                         ctx.beginPath();
                         ctx.moveTo(curX, curY - lay.fontSize * 0.52);
                         ctx.lineTo(curX, curY + lay.fontSize * 0.52);
@@ -2284,7 +2374,7 @@ else:
                 workCanvas.height = singleImg.naturalHeight;
 
                 ctx.clearRect(0, 0, canvas.width, canvas.height);
-                ctx.drawImage(singleImg, 0, 0, canvas.width, canvas.height);
+                drawZoomedSourceFrame(singleImg, canvas.width, canvas.height, zoomFactor);
 
                 for (const hp of healPatches) {{
                     ctx.save();
@@ -2587,11 +2677,12 @@ else:
             }}, {{ passive: false }});
 
             setModeTabStyle("photo");
+            syncZoomButtons();
             syncToolButtons();
         }})();
         </script>
         """
-        components.html(unified_canvas_html, height=620)
+        components.html(unified_canvas_html, height=760)
 
 def persist_all_pictures():
     paths = []
