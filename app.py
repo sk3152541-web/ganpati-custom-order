@@ -486,6 +486,8 @@ if "wa_stage_open" not in st.session_state:
     st.session_state.wa_stage_open = False
 if "wa_start_in_cam" not in st.session_state:
     st.session_state.wa_start_in_cam = False
+if "wa_initial_mode" not in st.session_state:
+    st.session_state.wa_initial_mode = "photo"
 if "wa_gallery_active" not in st.session_state:
     st.session_state.wa_gallery_active = False
 if "cam_session_counter" not in st.session_state:
@@ -518,6 +520,8 @@ if "last_saved_imgs" not in st.session_state:
     st.session_state.last_saved_imgs = []
 if "last_pdf_bytes" not in st.session_state:
     st.session_state.last_pdf_bytes = None
+if "direct_db_save_notice" not in st.session_state:
+    st.session_state.direct_db_save_notice = ""
 
 form_defaults = {
     "f_order_no": None,
@@ -586,11 +590,13 @@ def reset_form_for_new_order():
     st.session_state.active_photo_slot = 1
     st.session_state.wa_stage_open = False
     st.session_state.wa_start_in_cam = False
+    st.session_state.wa_initial_mode = "photo"
     st.session_state.wa_gallery_active = False
     st.session_state.cam_session_counter += 1
     st.session_state.last_saved_order = None
     st.session_state.last_saved_imgs = []
     st.session_state.last_pdf_bytes = None
+    st.session_state.direct_db_save_notice = ""
     st.session_state["f_order_no"] = get_next_order_no()
     st.session_state["f_sub_no"] = "1"
     st.session_state["f_cus_name"] = ""
@@ -1267,7 +1273,7 @@ with right_col:
 
 st.markdown("---")
 
-# --- SINGLE UNIFIED SCREEN: PHOTO + VIDEO + AUDIO + FLIP + ZOOM + EDIT ---
+# --- SINGLE UNIFIED SCREEN: PHOTO + VIDEO + AUDIO + FLIP + ZOOM + EDIT + DIRECT DB SAVE ---
 cur_slot = st.session_state.active_photo_slot
 if cur_slot not in range(1, MAX_PICS + 1):
     cur_slot = 1
@@ -1275,8 +1281,202 @@ if cur_slot not in range(1, MAX_PICS + 1):
 
 st.markdown('<div class="section-bar">ORDER PHOTO / CAMERA (PHOTO + VIDEO + AUDIO)</div>', unsafe_allow_html=True)
 
+def read_all_items_for_db():
+    rows = []
+    for itm in ITEMS_LIST:
+        df_i = st.session_state.item_measurements[itm]
+        sum_i = build_item_summary_text(df_i)
+        for _, r in df_i.iterrows():
+            h_val = str(r.get("HEAD", "") or "").strip()
+            s_val = str(r.get("SIZE", "") or "").strip()
+            if h_val or s_val:
+                rows.append({"ITEM": itm, "HEAD": h_val, "SIZE": s_val, "SUMMARY": sum_i})
+    if not rows:
+        rows.append({"ITEM": st.session_state.selected_item, "HEAD": "", "SIZE": "", "SUMMARY": ""})
+    return pd.DataFrame(rows)
+
+def ensure_order_row_and_get_id(conn, c, ord_n, sub_n, extra_updates=None):
+    edit_id = st.session_state.editing_order_id
+    if edit_id is not None:
+        if extra_updates:
+            set_clause = ", ".join([f"{k} = ?" for k in extra_updates.keys()])
+            c.execute(f"UPDATE orders SET {set_clause} WHERE id = ?", (*extra_updates.values(), int(edit_id)))
+        return int(edit_id)
+
+    ord_dt_obj = st.session_state.get("f_order_date") or date.today()
+    p_dt_obj = st.session_state.get("f_party_dly_date") or date.today()
+    c_dt_obj = st.session_state.get("f_cus_dly_date") or date.today()
+    rem_now = {str(i): str(st.session_state.get(f"rem_{i}") or "") for i in range(1, 11)}
+    meas_df = read_all_items_for_db()
+    up_fab = str(st.session_state.get("f_upper_fabric_name") or "")
+
+    payload = {
+        "order_no": ord_n,
+        "sub_no": sub_n,
+        "cus_name": str(st.session_state.get("f_cus_name") or ""),
+        "salesman_name": str(st.session_state.get("f_salesman_name") or "").strip(),
+        "party_name": str(st.session_state.get("f_party_name") or ""),
+        "mobile_no": str(st.session_state.get("f_mobile_no") or ""),
+        "whatsapp_group": str(st.session_state.get("f_whatsapp_group") or ""),
+        "party_code": str(st.session_state.get("f_party_code") or ""),
+        "design_no": str(st.session_state.get("f_design_no") or ""),
+        "measure_option": str(st.session_state.get("f_measure_option") or "Ready Measurement"),
+        "order_date": ord_dt_obj.strftime("%d.%m.%Y"),
+        "party_dly_date": p_dt_obj.strftime("%d.%m.%Y"),
+        "cus_dly_date": c_dt_obj.strftime("%d.%m.%Y"),
+        "rate": float(st.session_state.get("f_rate") or 0.0),
+        "items_json": meas_df.to_json(),
+        "fabric": up_fab,
+        "shirt_colour": str(st.session_state.get("f_shirt_colour") or ""),
+        "upper_shade_no": str(st.session_state.get("f_upper_shade_no") or ""),
+        "upper_fabric_name": up_fab,
+        "lower_option": str(st.session_state.get("f_lower_option") or ""),
+        "lower_shade_no": str(st.session_state.get("f_lower_shade_no") or ""),
+        "lower_fabric_name": str(st.session_state.get("f_lower_fabric_name") or ""),
+        "dupatta_colour": str(st.session_state.get("f_dupatta_colour") or ""),
+        "dupatta_fabric_name": str(st.session_state.get("f_dupatta_fabric_name") or ""),
+        "remarks_json": pd.Series(rem_now).to_json(),
+        "status": str(st.session_state.get("f_status") or "Yet to Order"),
+        "audio_path": st.session_state.loaded_audio_path or "",
+        "video_path": st.session_state.loaded_video_path or "",
+    }
+    if extra_updates:
+        payload.update(extra_updates)
+
+    placeholders = ", ".join(["?"] * len(payload))
+    cols_sql = ", ".join(payload.keys())
+    c.execute(f"INSERT INTO orders ({cols_sql}) VALUES ({placeholders})", tuple(payload.values()))
+    st.session_state.editing_order_id = c.lastrowid
+    return int(st.session_state.editing_order_id)
+
+def save_single_edited_photo_to_db(slot_num, raw_bytes):
+    img = Image.open(io.BytesIO(raw_bytes))
+    ord_n = str(st.session_state.get("f_order_no") or get_next_order_no())
+    sub_n = str(st.session_state.get("f_sub_no") or "1")
+    save_path = os.path.join(IMG_DIR, f"{ord_n}_{sub_n}_slot{slot_num}.png")
+    img.save(save_path, format="PNG", optimize=False, compress_level=1)
+    st.session_state.pic_bytes_store[slot_num] = raw_bytes
+
+    conn = get_db_conn()
+    c = conn.cursor()
+    ensure_order_row_and_get_id(conn, c, ord_n, sub_n, extra_updates={f"img{slot_num}": save_path})
+    conn.commit()
+    conn.close()
+    return save_path
+
+def clear_photo_slot_from_form_and_db(slot_num):
+    st.session_state.pic_bytes_store[slot_num] = None
+    if st.session_state.editing_order_id is not None:
+        conn = get_db_conn()
+        c = conn.cursor()
+        c.execute(f"UPDATE orders SET img{slot_num} = ? WHERE id = ?", ("", int(st.session_state.editing_order_id)))
+        conn.commit()
+        conn.close()
+    st.session_state.direct_db_save_notice = f"Photo #{slot_num} cleared."
+
+def save_recorded_media_to_db(kind, raw_bytes):
+    ord_n = str(st.session_state.get("f_order_no") or get_next_order_no())
+    sub_n = str(st.session_state.get("f_sub_no") or "1")
+    if kind == "video":
+        save_path = os.path.join(VIDEO_DIR, f"{ord_n}_{sub_n}_video.webm")
+        with open(save_path, "wb") as vf:
+            vf.write(raw_bytes)
+        st.session_state.loaded_video_path = save_path
+        conn = get_db_conn()
+        c = conn.cursor()
+        ensure_order_row_and_get_id(conn, c, ord_n, sub_n, extra_updates={"video_path": save_path})
+        conn.commit()
+        conn.close()
+        return save_path
+    else:
+        save_path = os.path.join(AUDIO_DIR, f"{ord_n}_{sub_n}_voice.webm")
+        with open(save_path, "wb") as af:
+            af.write(raw_bytes)
+        st.session_state.loaded_audio_path = save_path
+        conn = get_db_conn()
+        c = conn.cursor()
+        ensure_order_row_and_get_id(conn, c, ord_n, sub_n, extra_updates={"audio_path": save_path})
+        conn.commit()
+        conn.close()
+        return save_path
+
+def clear_saved_media_from_form_and_db(kind):
+    if kind == "video":
+        st.session_state.loaded_video_path = ""
+        if st.session_state.editing_order_id is not None:
+            conn = get_db_conn()
+            c = conn.cursor()
+            c.execute("UPDATE orders SET video_path = ? WHERE id = ?", ("", int(st.session_state.editing_order_id)))
+            conn.commit()
+            conn.close()
+        st.session_state.direct_db_save_notice = "Saved video cleared."
+    else:
+        st.session_state.loaded_audio_path = ""
+        if st.session_state.editing_order_id is not None:
+            conn = get_db_conn()
+            c = conn.cursor()
+            c.execute("UPDATE orders SET audio_path = ? WHERE id = ?", ("", int(st.session_state.editing_order_id)))
+            conn.commit()
+            conn.close()
+        st.session_state.direct_db_save_notice = "Saved voice note cleared."
+
+def open_stage_in_media_mode(mode_name):
+    st.session_state.wa_stage_open = True
+    st.session_state.wa_start_in_cam = True
+    st.session_state.wa_initial_mode = mode_name
+    st.session_state.wa_gallery_active = False
+    st.session_state.cam_session_counter += 1
+
+# Handle direct photo save into DB
+direct_b64_param = st.query_params.get("direct_save_pic_b64", "")
+direct_slot_param = st.query_params.get("direct_save_pic_slot", "")
+if direct_b64_param:
+    try:
+        target_s = int(direct_slot_param) if str(direct_slot_param).isdigit() else cur_slot
+        if target_s not in range(1, MAX_PICS + 1):
+            target_s = cur_slot
+        raw_decoded = base64.b64decode(str(direct_b64_param).split(",")[-1])
+        if raw_decoded:
+            saved_p = save_single_edited_photo_to_db(target_s, raw_decoded)
+            st.session_state.active_photo_slot = target_s
+            st.session_state.wa_stage_open = False
+            st.session_state.wa_start_in_cam = False
+            st.session_state.wa_initial_mode = "photo"
+            st.session_state.wa_gallery_active = False
+            st.session_state.cam_session_counter += 1
+            st.session_state.direct_db_save_notice = f"Photo #{target_s} directly saved to order database ({os.path.basename(saved_p)})."
+            st.query_params.pop("direct_save_pic_b64", None)
+            st.query_params.pop("direct_save_pic_slot", None)
+            st.rerun()
+    except Exception:
+        pass
+
+# Handle direct video or voice note save into DB
+direct_media_b64 = st.query_params.get("direct_save_media_b64", "")
+direct_media_kind = st.query_params.get("direct_save_media_kind", "")
+if direct_media_b64 and direct_media_kind in ("video", "audio"):
+    try:
+        media_raw = base64.b64decode(str(direct_media_b64).split(",")[-1])
+        if media_raw:
+            saved_m_path = save_recorded_media_to_db(direct_media_kind, media_raw)
+            st.session_state.wa_stage_open = False
+            st.session_state.wa_start_in_cam = False
+            st.session_state.wa_initial_mode = "photo"
+            st.session_state.wa_gallery_active = False
+            st.session_state.cam_session_counter += 1
+            label_m = "Recorded video" if direct_media_kind == "video" else "Voice note"
+            st.session_state.direct_db_save_notice = f"{label_m} directly saved to order database ({os.path.basename(saved_m_path)})."
+            st.query_params.pop("direct_save_media_b64", None)
+            st.query_params.pop("direct_save_media_kind", None)
+            st.rerun()
+    except Exception:
+        pass
+
 saved_audio_path = st.session_state.loaded_audio_path or ""
 active_video_path = st.session_state.loaded_video_path or ""
+
+if st.session_state.direct_db_save_notice:
+    st.success(st.session_state.direct_db_save_notice)
 
 if is_order_locked:
     st.info("Order start karne ke baad camera, video, audio aur photo screen open ho jayegi.")
@@ -1284,14 +1484,12 @@ else:
     if not st.session_state.wa_stage_open:
         entry_c1, entry_c2 = st.columns([1.4, 1.4])
         if entry_c1.button("Open Camera Screen", key="btn_open_wa_cam_screen", type="primary", use_container_width=True):
-            st.session_state.wa_stage_open = True
-            st.session_state.wa_start_in_cam = True
-            st.session_state.wa_gallery_active = False
-            st.session_state.cam_session_counter += 1
+            open_stage_in_media_mode("photo")
             st.rerun()
         if entry_c2.button("Open Photo / Gallery Screen", key="btn_open_wa_gal_screen", use_container_width=True):
             st.session_state.wa_stage_open = True
             st.session_state.wa_start_in_cam = False
+            st.session_state.wa_initial_mode = "photo"
             st.session_state.wa_gallery_active = True
             st.rerun()
 
@@ -1302,11 +1500,45 @@ else:
                 with th_cols[t_i % len(th_cols)]:
                     th_im = Image.open(io.BytesIO(st.session_state.pic_bytes_store[s_no])).convert("RGB")
                     st.image(th_im, caption=f"Photo #{s_no}", use_container_width=True)
-                    if st.button(f"Edit #{s_no}", key=f"open_edit_slot_{s_no}", use_container_width=True):
+                    pc1, pc2 = st.columns(2)
+                    if pc1.button(f"Edit #{s_no}", key=f"open_edit_slot_{s_no}", use_container_width=True):
                         st.session_state.active_photo_slot = s_no
                         st.session_state.wa_stage_open = True
                         st.session_state.wa_start_in_cam = False
+                        st.session_state.wa_initial_mode = "photo"
                         st.session_state.wa_gallery_active = False
+                        st.rerun()
+                    if pc2.button(f"Clear #{s_no}", key=f"clear_photo_slot_{s_no}", use_container_width=True):
+                        clear_photo_slot_from_form_and_db(s_no)
+                        st.rerun()
+
+        # Quick preview of saved video and voice note with Clear / Re-record buttons right on the order form
+        has_vid = bool(active_video_path and os.path.exists(active_video_path))
+        has_aud = bool(saved_audio_path and os.path.exists(saved_audio_path))
+        if has_vid or has_aud:
+            st.markdown('<div class="preview-box"><b>Saved Video & Voice Note Preview</b></div>', unsafe_allow_html=True)
+            mp1, mp2 = st.columns(2)
+            if has_vid:
+                with mp1:
+                    st.caption(f"Video: {os.path.basename(active_video_path)}")
+                    st.video(active_video_path)
+                    vc1, vc2 = st.columns(2)
+                    if vc1.button("Clear Video", key="btn_clear_form_video", use_container_width=True):
+                        clear_saved_media_from_form_and_db("video")
+                        st.rerun()
+                    if vc2.button("Re-record Video", key="btn_rerec_form_video", use_container_width=True):
+                        open_stage_in_media_mode("video")
+                        st.rerun()
+            if has_aud:
+                with mp2:
+                    st.caption(f"Voice Note: {os.path.basename(saved_audio_path)}")
+                    st.audio(saved_audio_path)
+                    ac1, ac2 = st.columns(2)
+                    if ac1.button("Clear Audio", key="btn_clear_form_audio", use_container_width=True):
+                        clear_saved_media_from_form_and_db("audio")
+                        st.rerun()
+                    if ac2.button("Re-record Audio", key="btn_rerec_form_audio", use_container_width=True):
+                        open_stage_in_media_mode("audio")
                         st.rerun()
     elif st.session_state.wa_gallery_active:
         gal_files = st.file_uploader(
@@ -1332,23 +1564,24 @@ else:
         init_b64 = "" if st.session_state.wa_start_in_cam or cur_raw_bytes is None else encode_jpeg_b64(cur_raw_bytes, max_w=960)
         js_init_b64 = json.dumps(init_b64)
         js_auto_cam = "true" if st.session_state.wa_start_in_cam else "false"
+        js_init_mode = json.dumps(st.session_state.wa_initial_mode or "photo")
         stage_key_id = f"unified_{cur_slot}_{st.session_state.cam_session_counter}"
 
-        # Full-screen mobile lock with camera flip, 0.5x-3.5x zoom, auto-close panel on Aa Text, and clean exit
+        # Stage opens directly into requested media mode (photo / video / audio) and saves straight to DB
         unified_canvas_html = f"""
-        <div id="fullStageRoot_{stage_key_id}" style="position:fixed;inset:0;width:100vw;height:100dvh;z-index:999998;background:#0b141a;overflow:hidden;font-family:Arial,sans-serif;">
+        <div id="fullStageRoot_{stage_key_id}" style="position:fixed;inset:0;width:100vw;height:100dvh;z-index:2147483647;background:#0b141a;overflow:hidden;font-family:Arial,sans-serif;">
             <video id="hidCamVideo_{stage_key_id}" autoplay playsinline muted style="display:none;"></video>
             <canvas id="waUnifiedCanvas_{stage_key_id}" tabindex="0" style="width:100%;height:100%;display:block;touch-action:none;cursor:grab;background:#0b141a;outline:none;"></canvas>
 
             <input type="text" id="kbTrigger_{stage_key_id}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="position:fixed;top:0;left:0;width:2px;height:2px;opacity:0.01;border:none;padding:0;margin:0;background:transparent;color:transparent;caret-color:transparent;" />
 
-            <div style="position:fixed;top:12px;left:12px;z-index:999999;display:flex;gap:5px;background:rgba(15,23,30,0.85);padding:5px 8px;border-radius:999px;border:1px solid rgba(255,255,255,0.28);">
+            <div style="position:fixed;top:12px;left:12px;z-index:2147483647;display:flex;gap:5px;background:rgba(15,23,30,0.85);padding:5px 8px;border-radius:999px;border:1px solid rgba(255,255,255,0.28);">
                 <button type="button" id="modePhotoBtn_{stage_key_id}" style="padding:5px 10px;border-radius:999px;border:none;background:#00a884;color:#fff;font-size:12px;font-weight:800;cursor:pointer;">📷 Photo</button>
                 <button type="button" id="modeVideoBtn_{stage_key_id}" style="padding:5px 10px;border-radius:999px;border:none;background:#202c33;color:#e9edef;font-size:12px;font-weight:700;cursor:pointer;">🎥 Video</button>
                 <button type="button" id="modeAudioBtn_{stage_key_id}" style="padding:5px 10px;border-radius:999px;border:none;background:#202c33;color:#e9edef;font-size:12px;font-weight:700;cursor:pointer;">🎙️ Audio</button>
             </div>
 
-            <div style="position:fixed;top:62px;left:12px;z-index:999999;display:flex;gap:4px;flex-wrap:wrap;background:rgba(15,23,30,0.82);padding:4px 6px;border-radius:12px;border:1px solid rgba(255,255,255,0.22);">
+            <div style="position:fixed;top:62px;left:12px;z-index:2147483647;display:flex;gap:4px;flex-wrap:wrap;background:rgba(15,23,30,0.82);padding:4px 6px;border-radius:12px;border:1px solid rgba(255,255,255,0.22);">
                 <button type="button" id="flipCamBtn_{stage_key_id}" title="Flip Front / Back Camera" style="padding:4px 9px;border-radius:8px;border:1px solid #64b5f6;background:#1f4e78;color:#fff;font-size:11px;font-weight:800;cursor:pointer;">🔄 Flip</button>
                 <button type="button" data-zoom="0.5" class="g-zoom-btn" style="padding:4px 7px;border-radius:8px;border:1px solid #374852;background:#202c33;color:#e9edef;font-size:11px;font-weight:700;cursor:pointer;">0.5x</button>
                 <button type="button" data-zoom="1.0" class="g-zoom-btn" style="padding:4px 7px;border-radius:8px;border:1px solid #00a884;background:#00a884;color:#fff;font-size:11px;font-weight:800;cursor:pointer;">1x</button>
@@ -1357,30 +1590,27 @@ else:
                 <button type="button" data-zoom="3.5" class="g-zoom-btn" style="padding:4px 7px;border-radius:8px;border:1px solid #374852;background:#202c33;color:#e9edef;font-size:11px;font-weight:700;cursor:pointer;">3.5x</button>
             </div>
 
-            <button type="button" id="snapBtn_{stage_key_id}" style="display:none;position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:999999;padding:12px 28px;border-radius:999px;border:2px solid #ffffff;background:#00a884;color:#ffffff;font-size:15px;font-weight:800;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,0.5);">Snap Photo</button>
+            <button type="button" id="snapBtn_{stage_key_id}" style="display:none;position:fixed;bottom:calc(env(safe-area-inset-bottom, 0px) + 64px);left:50%;transform:translateX(-50%);z-index:2147483647;padding:12px 28px;border-radius:999px;border:2px solid #ffffff;background:#00a884;color:#ffffff;font-size:15px;font-weight:800;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,0.6);">Snap Photo</button>
 
-            <div id="vidCtrlBar_{stage_key_id}" style="display:none;position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:999999;background:rgba(17,27,33,0.95);padding:10px 14px;border-radius:14px;border:1px solid #374852;color:#fff;text-align:center;min-width:260px;">
+            <div id="vidCtrlBar_{stage_key_id}" style="display:none;position:fixed;bottom:calc(env(safe-area-inset-bottom, 0px) + 56px);left:50%;transform:translateX(-50%);z-index:2147483647;background:rgba(17,27,33,0.95);padding:10px 14px;border-radius:14px;border:1px solid #374852;color:#fff;text-align:center;min-width:260px;">
                 <div style="display:flex;gap:8px;justify-content:center;">
                     <button type="button" id="vidRecBtn_{stage_key_id}" style="padding:8px 16px;border-radius:999px;border:none;background:#c62828;color:#fff;font-size:13px;font-weight:800;cursor:pointer;">● Rec Video</button>
                     <button type="button" id="vidStopBtn_{stage_key_id}" disabled style="padding:8px 16px;border-radius:999px;border:none;background:#455a64;color:#fff;font-size:13px;font-weight:800;cursor:pointer;">■ Stop & Save</button>
                 </div>
                 <div id="vidInfo_{stage_key_id}" style="margin-top:6px;font-size:11px;color:#cfd8dc;">Ready for video</div>
-                <a id="vidDlLink_{stage_key_id}" style="display:none;margin-top:4px;font-size:12px;color:#69f0ae;font-weight:700;">Download Video</a>
             </div>
 
-            <div id="audCtrlBar_{stage_key_id}" style="display:none;position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:999999;background:rgba(17,27,33,0.95);padding:12px 16px;border-radius:14px;border:1px solid #374852;color:#fff;text-align:center;min-width:270px;">
+            <div id="audCtrlBar_{stage_key_id}" style="display:none;position:fixed;bottom:calc(env(safe-area-inset-bottom, 0px) + 56px);left:50%;transform:translateX(-50%);z-index:2147483647;background:rgba(17,27,33,0.95);padding:12px 16px;border-radius:14px;border:1px solid #374852;color:#fff;text-align:center;min-width:270px;">
                 <div style="display:flex;gap:8px;justify-content:center;">
                     <button type="button" id="audRecBtn_{stage_key_id}" style="padding:8px 16px;border-radius:999px;border:none;background:#c62828;color:#fff;font-size:13px;font-weight:800;cursor:pointer;">🎙️ Rec Audio</button>
                     <button type="button" id="audStopBtn_{stage_key_id}" disabled style="padding:8px 16px;border-radius:999px;border:none;background:#455a64;color:#fff;font-size:13px;font-weight:800;cursor:pointer;">■ Stop & Save</button>
                 </div>
                 <div id="audInfo_{stage_key_id}" style="margin-top:6px;font-size:11px;color:#cfd8dc;">Ready for voice note</div>
-                <audio id="audPlayer_{stage_key_id}" controls style="display:none;margin-top:8px;width:240px;height:32px;"></audio>
-                <a id="audDlLink_{stage_key_id}" style="display:none;margin-top:4px;font-size:12px;color:#69f0ae;font-weight:700;">Download Audio</a>
             </div>
 
-            <button type="button" id="gearBtn_{stage_key_id}" title="Edit Settings" style="position:fixed;top:12px;right:14px;z-index:999999;width:44px;height:44px;border-radius:999px;border:2px solid rgba(255,255,255,0.8);background:rgba(15,23,30,0.78);color:#fff;font-size:21px;font-weight:800;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,0.45);">⚙️</button>
+            <button type="button" id="gearBtn_{stage_key_id}" title="Edit Settings" style="position:fixed;top:12px;right:14px;z-index:2147483647;width:44px;height:44px;border-radius:999px;border:2px solid rgba(255,255,255,0.85);background:rgba(15,23,30,0.85);color:#fff;font-size:21px;font-weight:800;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,0.5);">⚙️</button>
 
-            <div id="menuPanel_{stage_key_id}" style="display:none;position:fixed;top:64px;right:14px;z-index:999999;width:250px;max-width:86vw;background:rgba(17,27,33,0.96);border:1px solid #2a3942;border-radius:12px;padding:10px;color:#e9edef;box-shadow:0 10px 26px rgba(0,0,0,0.55);font-family:Arial,sans-serif;">
+            <div id="menuPanel_{stage_key_id}" style="display:none;position:fixed;top:64px;right:14px;z-index:2147483647;width:250px;max-width:86vw;background:rgba(17,27,33,0.96);border:1px solid #2a3942;border-radius:12px;padding:10px;color:#e9edef;box-shadow:0 10px 26px rgba(0,0,0,0.55);font-family:Arial,sans-serif;">
                 <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:8px;">
                     <button type="button" data-tool="text" class="g-tool-btn" style="padding:7px 4px;border-radius:8px;border:1px solid #00a884;background:#00a884;color:#fff;font-size:12px;font-weight:700;cursor:pointer;">Aa Text</button>
                     <button type="button" data-tool="pen" class="g-tool-btn" style="padding:7px 4px;border-radius:8px;border:1px solid #374852;background:#202c33;color:#e9edef;font-size:12px;font-weight:700;cursor:pointer;">✏️ Pen</button>
@@ -1410,7 +1640,7 @@ else:
                 </div>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
                     <button type="button" id="clearBtn_{stage_key_id}" style="padding:6px;border-radius:7px;border:1px solid #536471;background:#111b21;color:#e9edef;font-size:11px;font-weight:700;cursor:pointer;">Clear All</button>
-                    <button type="button" id="doneBtn_{stage_key_id}" style="padding:6px;border-radius:7px;border:none;background:#00a884;color:#fff;font-size:11px;font-weight:700;cursor:pointer;">Save & Exit</button>
+                    <button type="button" id="savePhotoBtn_{stage_key_id}" style="padding:6px;border-radius:7px;border:none;background:#00a884;color:#fff;font-size:11px;font-weight:800;cursor:pointer;">Save Photo</button>
                 </div>
             </div>
         </div>
@@ -1436,20 +1666,17 @@ else:
             const vidRecBtn = document.getElementById("vidRecBtn_{stage_key_id}");
             const vidStopBtn = document.getElementById("vidStopBtn_{stage_key_id}");
             const vidInfo = document.getElementById("vidInfo_{stage_key_id}");
-            const vidDlLink = document.getElementById("vidDlLink_{stage_key_id}");
 
             const audCtrlBar = document.getElementById("audCtrlBar_{stage_key_id}");
             const audRecBtn = document.getElementById("audRecBtn_{stage_key_id}");
             const audStopBtn = document.getElementById("audStopBtn_{stage_key_id}");
             const audInfo = document.getElementById("audInfo_{stage_key_id}");
-            const audPlayer = document.getElementById("audPlayer_{stage_key_id}");
-            const audDlLink = document.getElementById("audDlLink_{stage_key_id}");
 
             const gearBtn = document.getElementById("gearBtn_{stage_key_id}");
             const menuPanel = document.getElementById("menuPanel_{stage_key_id}");
             const undoBtn = document.getElementById("undoBtn_{stage_key_id}");
             const clearBtn = document.getElementById("clearBtn_{stage_key_id}");
-            const doneBtn = document.getElementById("doneBtn_{stage_key_id}");
+            const savePhotoBtn = document.getElementById("savePhotoBtn_{stage_key_id}");
             const txtColEl = document.getElementById("txtCol_{stage_key_id}");
             const boxColEl = document.getElementById("boxCol_{stage_key_id}");
             const bgModeEl = document.getElementById("bgMode_{stage_key_id}");
@@ -1458,7 +1685,84 @@ else:
 
             const initB64 = {js_init_b64};
             const autoStartCam = {js_auto_cam};
-            const stateKey = "ganpati_wa_unified_v37_{order_no}_{sub_no}_{stage_key_id}";
+            const initMode = {js_init_mode};
+            const stateKey = "ganpati_wa_unified_v44_{order_no}_{sub_no}_{stage_key_id}";
+
+            const parentWin = window.parent || window;
+            const parentDoc = parentWin.document || document;
+            let parentStageHost = null;
+
+            function lockParentFullScreen() {{
+                try {{
+                    if (window.frameElement) {{
+                        const fe = window.frameElement;
+                        fe.style.position = "fixed";
+                        fe.style.inset = "0";
+                        fe.style.width = "100vw";
+                        fe.style.height = "100dvh";
+                        fe.style.minHeight = "100dvh";
+                        fe.style.maxHeight = "100dvh";
+                        fe.style.zIndex = "2147483647";
+                        fe.style.border = "none";
+                        fe.style.borderRadius = "0";
+                        fe.style.background = "#0b141a";
+                        parentStageHost = fe;
+                    }}
+                    if (parentDoc && parentDoc.body) {{
+                        parentDoc.body.style.overflow = "hidden";
+                    }}
+                    const remPad = parentDoc ? parentDoc.getElementById("ganpati-remote-pad") : null;
+                    const remRest = parentDoc ? parentDoc.getElementById("ganpati-remote-restore") : null;
+                    if (remPad) remPad.style.display = "none";
+                    if (remRest) remRest.style.display = "none";
+                }} catch (e) {{}}
+            }}
+
+            function unlockParentNormalView() {{
+                try {{
+                    if (parentStageHost) {{
+                        parentStageHost.style.position = "";
+                        parentStageHost.style.inset = "";
+                        parentStageHost.style.width = "";
+                        parentStageHost.style.height = "";
+                        parentStageHost.style.minHeight = "";
+                        parentStageHost.style.maxHeight = "";
+                        parentStageHost.style.zIndex = "";
+                        parentStageHost.style.border = "";
+                        parentStageHost.style.borderRadius = "";
+                        parentStageHost.style.background = "";
+                    }}
+                    if (parentDoc && parentDoc.body) {{
+                        parentDoc.body.style.overflow = "";
+                    }}
+                    const remPad = parentDoc ? parentDoc.getElementById("ganpati-remote-pad") : null;
+                    if (remPad) remPad.style.display = "block";
+                }} catch (e) {{}}
+            }}
+
+            lockParentFullScreen();
+
+            function pushMediaBlobToOrderDb(blob, mediaKind) {{
+                const reader = new FileReader();
+                reader.onloadend = function() {{
+                    const resStr = String(reader.result || "");
+                    const b64Part = resStr.split(",")[1] || "";
+                    stopLiveCamStream();
+                    stopAudioStream();
+                    try {{ kbTrigger.blur(); }} catch (err) {{}}
+                    unlockParentNormalView();
+                    rootEl.style.display = "none";
+                    if (b64Part && parentWin) {{
+                        try {{
+                            const u = new URL(parentWin.location.href);
+                            u.searchParams.set("direct_save_media_b64", b64Part);
+                            u.searchParams.set("direct_save_media_kind", mediaKind);
+                            parentWin.location.href = u.toString();
+                        }} catch (err) {{}}
+                    }}
+                }};
+                reader.readAsDataURL(blob);
+            }}
 
             let facingModeCur = "environment";
             let zoomFactor = 1.0;
@@ -1546,7 +1850,6 @@ else:
                 if (!canType) return;
                 const savedWinX = window.scrollX;
                 const savedWinY = window.scrollY;
-                const parentWin = window.parent;
                 const savedParentX = parentWin ? parentWin.scrollX : 0;
                 const savedParentY = parentWin ? parentWin.scrollY : 0;
                 kbTrigger.value = " ";
@@ -1747,6 +2050,19 @@ else:
                 }}
             }}
 
+            function activateAudioRecorderMode() {{
+                stopLiveCamStream();
+                setModeTabStyle("audio");
+                canvas.width = 960;
+                canvas.height = 640;
+                ctx.fillStyle = "#0b141a";
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = "#e9edef";
+                ctx.font = "bold 22px Arial, sans-serif";
+                ctx.textAlign = "center";
+                ctx.fillText("Voice / Audio Recorder", canvas.width / 2, canvas.height / 2 - 20);
+            }}
+
             if (flipCamBtn) {{
                 flipCamBtn.addEventListener("click", function(e) {{
                     e.preventDefault();
@@ -1789,16 +2105,7 @@ else:
                 modeAudioBtn.addEventListener("click", function(e) {{
                     e.preventDefault();
                     e.stopPropagation();
-                    stopLiveCamStream();
-                    setModeTabStyle("audio");
-                    canvas.width = 960;
-                    canvas.height = 640;
-                    ctx.fillStyle = "#0b141a";
-                    ctx.fillRect(0, 0, canvas.width, canvas.height);
-                    ctx.fillStyle = "#e9edef";
-                    ctx.font = "bold 22px Arial, sans-serif";
-                    ctx.textAlign = "center";
-                    ctx.fillText("Voice / Audio Recorder", canvas.width / 2, canvas.height / 2 - 20);
+                    activateAudioRecorderMode();
                 }});
             }}
 
@@ -1813,13 +2120,8 @@ else:
                     vidRecorder.ondataavailable = ev => {{ if (ev.data && ev.data.size > 0) vidChunks.push(ev.data); }};
                     vidRecorder.onstop = () => {{
                         const blob = new Blob(vidChunks, {{ type: "video/webm" }});
-                        const url = URL.createObjectURL(blob);
-                        if (vidDlLink) {{
-                            vidDlLink.href = url;
-                            vidDlLink.download = "Order_{order_no}_{sub_no}_video.webm";
-                            vidDlLink.style.display = "inline-block";
-                        }}
-                        if (vidInfo) vidInfo.innerText = "Video recorded! Download karke order mein attach kar sakte hain.";
+                        if (vidInfo) vidInfo.innerText = "Saving video to order database...";
+                        pushMediaBlobToOrderDb(blob, "video");
                     }};
                     vidRecorder.start();
                     vidRecBtn.disabled = true;
@@ -1850,17 +2152,8 @@ else:
                         audRecorder.ondataavailable = ev => {{ if (ev.data && ev.data.size > 0) audChunks.push(ev.data); }};
                         audRecorder.onstop = () => {{
                             const blob = new Blob(audChunks, {{ type: "audio/webm" }});
-                            const url = URL.createObjectURL(blob);
-                            if (audPlayer) {{
-                                audPlayer.src = url;
-                                audPlayer.style.display = "inline-block";
-                            }}
-                            if (audDlLink) {{
-                                audDlLink.href = url;
-                                audDlLink.download = "Order_{order_no}_{sub_no}_voice.webm";
-                                audDlLink.style.display = "inline-block";
-                            }}
-                            if (audInfo) audInfo.innerText = "Voice note ready!";
+                            if (audInfo) audInfo.innerText = "Saving voice note to order database...";
+                            pushMediaBlobToOrderDb(blob, "audio");
                         }};
                         audRecorder.start();
                         audRecBtn.disabled = true;
@@ -1999,14 +2292,43 @@ else:
                 menuPanel.style.display = (menuPanel.style.display === "none") ? "block" : "none";
             }});
 
-            doneBtn.addEventListener("click", function(e) {{
-                e.preventDefault();
-                e.stopPropagation();
-                stopLiveCamStream();
-                stopAudioStream();
-                try {{ kbTrigger.blur(); }} catch (err) {{}}
-                rootEl.style.display = "none";
-            }});
+            function exportCleanCanvasDataUrl() {{
+                const prevIdx = selectedTextIdx;
+                const prevVis = cursorVisible;
+                const prevGuide = showAlignGuideNow;
+                selectedTextIdx = -1;
+                cursorVisible = false;
+                showAlignGuideNow = false;
+                renderScene();
+                const outUrl = canvas.toDataURL("image/jpeg", 0.9);
+                selectedTextIdx = prevIdx;
+                cursorVisible = prevVis;
+                showAlignGuideNow = prevGuide;
+                renderScene();
+                return outUrl;
+            }}
+
+            if (savePhotoBtn) {{
+                savePhotoBtn.addEventListener("click", function(e) {{
+                    e.preventDefault();
+                    e.stopPropagation();
+                    stopLiveCamStream();
+                    stopAudioStream();
+                    try {{ kbTrigger.blur(); }} catch (err) {{}}
+                    const dataUrl = exportCleanCanvasDataUrl();
+                    const b64Part = dataUrl.split(",")[1] || "";
+                    unlockParentNormalView();
+                    rootEl.style.display = "none";
+                    if (b64Part && parentWin) {{
+                        try {{
+                            const u = new URL(parentWin.location.href);
+                            u.searchParams.set("direct_save_pic_b64", b64Part);
+                            u.searchParams.set("direct_save_pic_slot", "{cur_slot}");
+                            parentWin.location.href = u.toString();
+                        }} catch (err) {{}}
+                    }}
+                }});
+            }}
 
             toolBtns.forEach(btn => {{
                 btn.addEventListener("click", function(e) {{
@@ -2408,9 +2730,16 @@ else:
                 }}
             }}
 
-            if (autoStartCam) {{
+            if (initMode === "video") {{
+                setModeTabStyle("video");
+                startUnifiedLiveCam(true);
+            }} else if (initMode === "audio") {{
+                activateAudioRecorderMode();
+            }} else if (autoStartCam) {{
+                setModeTabStyle("photo");
                 startUnifiedLiveCam(false);
             }} else if (initB64) {{
+                setModeTabStyle("photo");
                 singleImg = new Image();
                 singleImg.onload = () => {{
                     imgLoaded = true;
@@ -2676,7 +3005,6 @@ else:
                 }}
             }}, {{ passive: false }});
 
-            setModeTabStyle("photo");
             syncZoomButtons();
             syncToolButtons();
         }})();
